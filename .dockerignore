@@ -1,0 +1,68 @@
+# =============================================================================
+#  Build context for the Attendance Automation image (context = attendance/).
+#
+#  The image build copies backend/ only; everything below is either regenerated
+#  inside the build (autoloader, Vite output), a local artefact, or a secret
+#  that must never enter a layer.
+# =============================================================================
+
+# --- vcs / editors -----------------------------------------------------------
+.git
+.github
+.gitignore
+.idea
+.vscode
+.editorconfig
+
+# --- secrets: the image is configured entirely through env vars -------------
+**/.env
+**/.env.*
+**/.env.backup
+**/*.pem
+**/*.key
+**/firebase-adminsdk*.json
+**/firebase-service-account*.json
+
+# --- dependencies and build output (rebuilt in the image) -------------------
+**/node_modules
+**/vendor
+**/public/build
+**/public/hot
+**/public/storage
+**/bootstrap/cache/*.php
+
+# --- runtime state: never baked into an image --------------------------------
+**/storage/logs/*
+!**/storage/logs/.gitignore
+**/storage/framework/cache/data/*
+**/storage/framework/sessions/*
+**/storage/framework/views/*
+**/storage/app/dumps*
+**/storage/*.key
+
+# --- local artefacts / junk --------------------------------------------------
+**/*.log
+**/.phpunit.result.cache
+**/*.sql
+**/*.dump
+tmp_*.html
+tmp_cookies.txt
+
+# --- not needed at runtime ---------------------------------------------------
+backend/tests
+backend/docs
+backend/phpunit.xml
+deploy/README.md
+deploy/docker-compose.yml
+deploy/docker-compose.fleet.yml
+deploy/.env.example
+README.md
+.gitignore
+.dockerignore
+
+# --- deploy layer is PART of the context (Dockerfile copies these) ----------
+!deploy/Dockerfile
+!deploy/nginx.conf
+!deploy/php.ini
+!deploy/php-fpm.conf
+!deploy/docker-entrypoint.sh

@@ -1,0 +1,11 @@
+# Keep every text file LF in the working tree, whatever the platform.
+# backend/ carries the same rule; this covers the deploy layer and root files,
+# where a CRLF Dockerfile or shell entrypoint would break a Linux build.
+* text=auto eol=lf
+
+*.blade.php diff=html
+*.md diff=markdown
+*.php diff=php
+*.yml diff=yaml
+
+deploy/docker-entrypoint.sh text eol=lf

@@ -1,0 +1,71 @@
+# =============================================================================
+#  Attendance Automation — repository root ignore rules
+#
+#  backend/ carries its own Laravel .gitignore; this file covers the fleet
+#  deploy layer and acts as a safety net for anything generated at runtime.
+#
+#  NOTE: never ignore docker-compose files or deploy/*.conf by name here — a
+#  pattern like `docker-compose.yml` (unscoped) silently excluded the fleet
+#  compose file from an earlier import and broke the first provision. The
+#  deploy layer is tracked on purpose.
+# =============================================================================
+
+# --- secrets: the rendered fleet env and any local env -----------------------
+/deploy/.env
+.env
+.env.*
+!.env.example
+/backend/.env
+/backend/.env.*
+!/backend/.env.example
+
+# --- dependencies / build output --------------------------------------------
+/backend/vendor
+/backend/node_modules
+/backend/public/build
+/backend/public/hot
+/backend/public/storage
+/backend/public/fonts-manifest.dev.json
+/backend/bootstrap/cache/*.php
+
+# --- runtime state -----------------------------------------------------------
+/backend/storage/logs/*
+!/backend/storage/logs/.gitignore
+/backend/storage/framework/cache/data/*
+/backend/storage/framework/sessions/*
+/backend/storage/framework/views/*.php
+/backend/storage/framework/testing/*
+/backend/storage/app/dumps*
+/backend/storage/app/private/*
+!/backend/storage/app/private/.gitignore
+/backend/storage/app/public/*
+!/backend/storage/app/public/.gitignore
+/backend/storage/*.key
+/backend/public/vendor
+
+# --- credentials that must never be committed -------------------------------
+*.pem
+*.key
+firebase-adminsdk*.json
+firebase-service-account*.json
+firebase_credentials.json
+
+# --- local artefacts / junk --------------------------------------------------
+*.log
+*.dump
+*.sql.gz
+tmp_*.html
+tmp_cookies.txt
+.phpunit.result.cache
+*.bak
+*.orig
+*.rej
+
+# --- editors / OS ------------------------------------------------------------
+.DS_Store
+Thumbs.db
+/.idea
+/.vscode
+/.zed
+/.nova
+/backend/.phpunit.cache

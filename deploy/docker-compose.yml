@@ -1,0 +1,248 @@
+# =============================================================================
+#  Attendance Automation — fleet base stack
+#
+#   web (nginx :80 -> 127.0.0.1:${WEB_PORT:-8111})  ── fastcgi ──►  api (:9000, php-fpm)
+#                                                                    ├─ queue     (same image, queue:work)
+#                                                                    ├─ scheduler (same image, schedule:work)
+#                                                                    └─ redis     (compose-local, internal only)
+#
+#  There is NO database container in this stack. The fleet provides a shared
+#  Postgres 17 (`fleet-postgres17`) on the external Docker network `fleet-net`;
+#  the provisioner creates the database/role and injects DB_* into deploy/.env.
+#
+#  Redis stays local to this project on purpose: the shared fleet engines are
+#  database servers, and cache/sessions are worth persisting across a wake but
+#  are nobody else's business.
+#
+#  Run it exactly like the fleet does (paths relative to this directory):
+#    docker compose -f docker-compose.yml -f docker-compose.fleet.yml \
+#      --env-file .env -p attendance up -d
+#
+#  Do not add `name:` here: the fleet passes `-p <projectName>`.
+# =============================================================================
+
+services:
+  api:
+    build:
+      # Build context is the repository root (attendance/), because the
+      # Dockerfile compiles backend/ and copies this directory's config files.
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: app
+      args:
+        GIT_SHA: ${GIT_SHA:-unknown}
+    image: attendance/app:${FLEET_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment: &laravel_env
+      # --- identity -----------------------------------------------------------
+      APP_NAME: ${APP_NAME:-Attendance Automation}
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_URL: ${APP_URL:-https://attendance.ciphercall.dev}
+      # Attendance calendar days and device punches are wall-clock local time;
+      # Asia/Dhaka is the application default (config/app.php). Both PHP (TZ)
+      # and Laravel (APP_TIMEZONE) must agree.
+      APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Dhaka}
+      TZ: ${TZ:-Asia/Dhaka}
+      APP_LOCALE: ${APP_LOCALE:-en}
+      APP_FALLBACK_LOCALE: ${APP_FALLBACK_LOCALE:-en}
+      APP_MAINTENANCE_DRIVER: file
+      # --- secrets: injected by the fleet (deploy/.env) ------------------------
+      # The image entrypoint refuses to start on an empty or unusable value.
+      APP_KEY: ${APP_KEY:-}
+      JWT_SECRET: ${JWT_SECRET:-}
+      # --- logging: stdout/stderr only, capped by the json-file driver ---------
+      LOG_CHANNEL: stderr
+      LOG_LEVEL: ${LOG_LEVEL:-warning}
+      LOG_DEPRECATIONS_CHANNEL: "null"
+      # --- shared Postgres 17 on fleet-net -------------------------------------
+      DB_CONNECTION: pgsql
+      DB_HOST: ${DB_HOST:-fleet-postgres17}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_DATABASE: ${DB_DATABASE:-attendance}
+      DB_USERNAME: ${DB_USERNAME:-attendance}
+      DB_PASSWORD: ${DB_PASSWORD:-}
+      DB_SSLMODE: ${DB_SSLMODE:-prefer}
+      # --- cache + sessions: compose-local redis --------------------------------
+      CACHE_STORE: ${CACHE_STORE:-redis}
+      SESSION_DRIVER: ${SESSION_DRIVER:-redis}
+      SESSION_LIFETIME: ${SESSION_LIFETIME:-120}
+      # The public host is https (Cloudflare tunnel), so the session cookie is
+      # Secure. SESSION_DOMAIN is deliberately unset (left null): setting it to
+      # the literal "null" breaks cookies in this application.
+      SESSION_SECURE_COOKIE: ${SESSION_SECURE_COOKIE:-true}
+      SESSION_ENCRYPT: "false"
+      SESSION_SAME_SITE: lax
+      REDIS_CLIENT: phpredis
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: "null"
+      # --- queue: the `jobs` table in Postgres (see queue service note) --------
+      QUEUE_CONNECTION: ${QUEUE_CONNECTION:-database}
+      DB_QUEUE_RETRY_AFTER: ${DB_QUEUE_RETRY_AFTER:-1900}
+      FILESYSTEM_DISK: local
+      # --- integrations: off by default, nothing leaves the host --------------
+      MAIL_MAILER: log
+      MAIL_LOG_CHANNEL: stderr
+      BROADCAST_CONNECTION: log
+      ERP_API_ENABLED: "false"
+      SALES_API_ENABLED: "false"
+      ERP_AUTH_BRIDGE_ENABLED: "false"
+      ERP_MASTER_SYNC_ENABLED: "false"
+      INTEGRATION_API_PUBLIC: ${INTEGRATION_API_PUBLIC:-true}
+      # --- fleet-owned lifecycle ----------------------------------------------
+      RUN_MIGRATIONS: "false"
+    volumes:
+      # Uploaded marketing photos, cached Blade views and the storage app root.
+      - attendance-storage:/var/www/html/storage
+    expose:
+      - "9000"
+    networks:
+      - fleet-net
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      # Real php-fpm probe: the previous "php -r echo 'ok'" was a no-op that
+      # reported healthy while the pool was dead. (No shell variables, so
+      # nothing needs escaping from compose interpolation.)
+      test: ["CMD-SHELL", "php -r 'exit((int) !@fsockopen(\"127.0.0.1\", 9000));'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    logging: &log_caps
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  queue:
+    image: attendance/app:${FLEET_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_started
+      redis:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      <<: *laravel_env
+      # The worker must never be pinned to a driver without pop(): a `sync`
+      # queue crashes `queue:work` in a loop. QUEUE_CONNECTION=database also
+      # keeps the app's own retry window intact (DB_QUEUE_RETRY_AFTER=1900 is
+      # deliberately above SyncDeviceUsersJob::$timeout = 1800, so a long device
+      # roster sync is never handed to a second worker).
+      QUEUE_CONNECTION: database
+    command:
+      - php
+      - artisan
+      - queue:work
+      - --sleep=3
+      - --tries=1
+      - --timeout=1800
+    volumes:
+      - attendance-storage:/var/www/html/storage
+    networks:
+      - fleet-net
+    healthcheck:
+      test: ["CMD-SHELL", "php -r 'exit(strpos((string) file_get_contents(\"/proc/1/cmdline\"), \"artisan\") === false ? 1 : 0);'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging: *log_caps
+
+  scheduler:
+    # STARTED by default: this application schedules most of its work —
+    # raw-log cleanup hourly, data pruning, Hikvision command reconciliation and
+    # event pulls, the ZKTeco/Hikvision attendance repair sweeps, the offline
+    # device retry, and the mobile-punch mirror. Without a scheduler the
+    # terminals' data is ingested but never reconciled.
+    image: attendance/app:${FLEET_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_started
+      redis:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      <<: *laravel_env
+      QUEUE_CONNECTION: database
+    command: ["php", "artisan", "schedule:work"]
+    volumes:
+      - attendance-storage:/var/www/html/storage
+    networks:
+      - fleet-net
+    healthcheck:
+      test: ["CMD-SHELL", "php -r 'exit(strpos((string) file_get_contents(\"/proc/1/cmdline\"), \"artisan\") === false ? 1 : 0);'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging: *log_caps
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: web
+      args:
+        GIT_SHA: ${GIT_SHA:-unknown}
+    image: attendance/web:${FLEET_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_started
+    ports:
+      # Loopback only: the fleet gatekeeper is the single public listener.
+      - "127.0.0.1:${WEB_PORT:-8111}:80"
+    volumes:
+      # Read-only: nginx serves /storage/* (marketing photos) straight from the
+      # shared upload disk through the public/storage symlink baked in the image.
+      - attendance-storage:/var/www/html/storage:ro
+    networks:
+      - fleet-net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    logging: *log_caps
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Internal only — no published port. Cache + sessions + Livewire locks; the
+    # queue itself lives in the shared Postgres.
+    command: ["redis-server", "--appendonly", "yes", "--save", ""]
+    volumes:
+      - attendance-redis:/data
+    networks:
+      - fleet-net
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging: *log_caps
+
+networks:
+  fleet-net:
+    name: fleet-net
+    external: true
+
+volumes:
+  # Stable names so uploads and cached views survive `compose down` and any
+  # change of the compose project name.
+  attendance-storage:
+    name: attendance-storage
+  attendance-redis:
+    name: attendance-redis

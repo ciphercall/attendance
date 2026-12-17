@@ -1,0 +1,224 @@
+# ZKTeco data lifecycle and storage management
+
+Last updated: November 29, 2026
+
+This document describes how device telemetry is stored, trimmed, and deleted in **attendance-automation**. See also [`ZKTECO_ACCESS_CONTROL.md`](ZKTECO_ACCESS_CONTROL.md) for protocol details.
+
+## Runtime
+
+A container deployment (`deploy/`, see [`../../deploy/README.md`](../../deploy/README.md)) runs the
+`queue` and `scheduler` services, so every schedule below runs by itself; the fleet provisioner owns
+`php artisan migrate --force` and `php artisan db:seed --force`.
+
+The section that follows describes the legacy Plesk subscription host on `attendance.ciphercall.dev`,
+where the container entrypoint and the GitHub auto-updater do **not** run: `RUN_MIGRATIONS` has no
+effect and nothing applies migrations after a deploy. On such a host every deploy needs, as the
+subscription system user:
+
+```bash
+php artisan migrate --force
+php artisan optimize:clear
+```
+
+The scheduler there is a per-minute Plesk scheduled task (`artisan schedule:run`) and the queue worker
+is the Plesk-side worker; without both, none of the schedules below run. Full steps, worker settings
+and health checks (including the punch that proves migrations are current):
+[`PLESK_RUNTIME_RUNBOOK.md`](PLESK_RUNTIME_RUNBOOK.md). "After GitHub apply" below means "after the
+code has landed on the host".
+
+## Problem
+
+Device traffic (`ping`, `getrequest`, `cdata` uploads) generates large volumes of rows in `zkteco_raw_logs`, especially `raw_body` (`longText`). Without lifecycle management, PostgreSQL growth can exceed available storage within days.
+
+Hikvision PushSDK traffic is journaled separately in `hikvision_raw_logs`. It is encrypted at rest (`HIKVISION_RAW_LOG_ENCRYPT=true`), the body is purged after successful ingest (`HIKVISION_RAW_LOG_PURGE=true`), and rows are deleted after `HIKVISION_RAW_LOG_RETENTION_DAYS` (default 30) by `hikvision:prune`, scheduled daily at `HIKVISION_PRUNE_AT` (default 03:30). The same command expires `pending/sent` device commands older than `HIKVISION_COMMAND_TTL` minutes. See [`HIKVISION_PUSH_SDK.md`](HIKVISION_PUSH_SDK.md).
+
+`CommandRequest` is a bodyless heartbeat sent every `commandInterval` (~17k rows/day per device at 5s), so it is **not** journaled: `raw_logs.skip_endpoints` defaults to `['CommandRequest']` and liveness is tracked on `hikvision_devices.last_seen_at`. A rejected request is always journaled regardless of that list, so a 401 is never invisible. `AuthInfo`/`Login` stay journaled on purpose — frequent re-auth is the signal that the challenge chain is broken.
+
+**`hikvision_access_events` is never pruned.** It is the source for `hikvision:repair-attendance-requests`, so a wrong-day punch stays recoverable after raw-log retention has expired. This mirrors the ZKTeco rule that `zkteco_access_events` outlive `zkteco_raw_logs`.
+
+## Civil-time model (attendance dates)
+
+- App timezone is `Asia/Dhaka` (`APP_TIMEZONE`). Device punch strings are Dhaka wall clock; `request_date` is the civil date of the stored event time.
+- Access-event ingest never falls back to server clock for attendance. Missing/blank device time → skip event (warning logged).
+- When `event_time` civil day is strictly after `recorded_at` (raw log receive time), ingest shifts the punch back by the delta days (`ZKTECO_CLAMP_RECEIVE_TIME=true` default). Late uploads (punch day on or before receive day) are unchanged.
+- `zkteco:repair-attendance-requests` rebuilds dates/times from surviving `zkteco_access_events`. In/Out come from **unshifted live** punches only (`querydata` and day-shifted `device_time_raw` events are audit-only for In). Receive-time clamp runs on the 15-minute schedule when `ZKTECO_ATTENDANCE_REPAIR_CLAMP_RECEIVE_TIME=true` (default). Use `zkteco:audit-attendance-dates` to count future dates, `punch_after_receive`, and day mismatches. One-shot `--clamp-future` shifts both-wrong future clusters when `created_at` is today/yesterday; leave `ZKTECO_ATTENDANCE_REPAIR_CLAMP_FUTURE=false` on the normal schedule.
+- `zkteco:repair-after-deploy-sha` runs every minute when `ZKTECO_ATTENDANCE_REPAIR_AFTER_DEPLOY_SHA=true` (default). When `.zkteco-backend-sha` changes after GitHub apply, it runs the same punch-safe repair (`--force --days=` config `--skip-enrich --skip-master-sync`) and writes `storage/app/.zkteco-attendance-repaired-sha`. That CLI heal fixes **attendance rows**; it does **not** flush php-fpm opcache (class reload). FPM reload is automatic on the next `web`/`api` request via `ResetOpcacheOnDeploySha` (see below), or manually via `/zkteco-pc.php`.
+- `zkteco:recover-attendance-from-dump --dump=<path>` copies null `requested_in_time` / `requested_out_time` from a prior PostgreSQL dump into `new_attendance_requests` so days that lost their in/out (e.g. day-shifted/clone punches that the repair rebuild now treats as audit-only) can be restored. `--pretend` previews each row, `--force` writes. The dump file is generated by `pg_dump -Fc --table=public.new_attendance_requests` and uploaded via Super Admin **`/zkteco-du.php`** (max **512 MB**; nginx/php limits and a dedicated location apply). After upload, recovery runs as a **detached CLI** (`storage/logs/zkteco-recover-attendance.log`) — the HTTP page returns immediately. If the file exists at `storage/app/dumps/zkteco-latest.dump` after deploy, the SHA-driven repair chain runs this command after `zkteco:repair-after-deploy-sha` (opt-in via `zkteco.recovery_from_dump.enabled`, default true). Never touches Holiday/Leave rows, never overwrites a non-null value, and never edits `status` / `device_type` / `hr_status` / `supervisor_*`. **August 26, 2026 safety update:** Added validation for dump time format and year ranges (configurable via `ZKTECO_RECOVERY_VALIDATE_TIME_FORMAT`, `ZKTECO_RECOVERY_MIN_YEAR`, `ZKTECO_RECOVERY_MAX_YEAR`) to prevent invalid time recovery that could cause Android app attendance button visibility issues.
+- Mobile punches follow the same rule, and say so instead of dropping a punch: a client stamp more than `ZKTECO_CLAMP_FUTURE_EVENT_SECONDS` (default 120) ahead of the server is stored as the **server receive time** and reported in the response (`effective.timeAdjusted = true`, `effective.status = adjusted`), and an out punch on a day with no check-in backfills `in = out = punch` so an out-only day is recorded rather than lost. A stored out written by another writer (terminal, mirror) is never nulled by a mobile punch — a chronology clash is reported as a warning instead.
+
+## Data flow
+
+```
+/iclock/* → ZktecoRawLogLifecycleService::record()
+         → parse into zkteco_access_events (same request)
+         → live-merge attendance via recordFromAccessEvent
+         → zkteco:repair-attendance-requests for packet PINs (--days=3, skip ERP master sync/enrich)
+         → markProcessed() → raw_body = null (only if ingest count > 0 and repair succeeded)
+         → scheduled cleanup → repair window first, then delete metadata / heartbeat rows
+```
+
+**Durable business data** (never auto-deleted by maintenance):
+
+- `new_attendance_requests` — daily in/out spans for HR workflow
+- `zkteco_device_users` — device user registry
+- `new_attendance_devices` — approved device registry
+
+### `new_attendance_requests` holds machine **and** mobile days
+
+The table name is shared with `hrm`, but the two are **different databases with different writers**:
+
+| Writer | Store | Rows |
+|---|---|---|
+| ZKTeco terminals (`/iclock/*`), Hikvision, and the Android app (`POST /api/v1/mobile/attendance-requests`) | this app's Postgres | `device_type` `zkteco` / `hikvision` / `android` (`mixed` when more than one wrote the day) |
+| HRM (`hrm`) — the single mobile sink | **HRM MySQL** | `device_type` `android` |
+
+A mobile punch is written **here first**, then mirrored to HRM by `App\Jobs\MirrorMobileDayToHrm`
+(`POST /api/v1/integration/mobile-attendance-day` on `INTEGRATION_HRM_BASE_URL`, `origin: zkteco`). A failed
+push logs `mobile_mirror.push_failed`, leaves `mirrored_at` null, and `attendance:mirror-mobile` (every 15
+minutes) retries it — an HRM outage is a delay, not a loss. The reverse direction (HRM → here) is
+`POST /api/v1/integration/mobile-attendance-day`, and a day that arrives that way is stamped `mirrored_at` on
+write so it is **never forwarded back**.
+
+Both directions are a **span merge** on the one `(employee_id, request_date)` row: in = earliest, out = latest,
+an in-only or out-only day is valid, and a day whose times did not change is a no-op. A no-op never touches
+`status` / `supervisor_status` / `hr_status` / `workflow_stage`, so a duplicate or mirrored punch cannot reopen
+an approved day (the mirror answers `changed: false`).
+
+Consequences for maintenance and reads:
+
+- Never add a `device_type` filter to an attendance **read** path. Local repair scopes may filter; readers must
+  accept `android`/`mixed`, which is exactly what `/api/v1/sector-attendance` does.
+- The 15-minute `zkteco:repair-attendance-requests` job only rewrites `zkteco`-scoped rows. A day that also
+  carries a mobile punch is marked `mixed`, so neither vendor's repair recomputes it from machine events.
+- `ErpApiClient::fetchMobileAttendanceRequests()` (`GET /api/v1/integration/attendance-requests-bulk` on
+  `hrm`) stays an **additive** merge for the grid, so an unreachable HRM is a degraded read, not a gap in
+  stored data.
+- Trimming telemetry does not remove mobile days: they are rows here.
+
+Telemetry cleanup does **not** remove attendance requests or device users. If the Attendance Requests grid shows `Employee #PIN` or empty designation/department after cleanup, that is usually missing ERP/device-user enrichment — not deleted rows. Run `php artisan zkteco:repair-attendance-requests --pretend` to preview date/time fixes from surviving `zkteco_access_events`, planned master sync, and enrichment. Run `php artisan zkteco:audit-attendance-dates --days=14` to count future `request_date` rows and event/day mismatches. In production the scheduler runs `zkteco:repair-attendance-requests --force --days=14` every 15 minutes when `ZKTECO_ATTENDANCE_REPAIR_ENABLED` is true (default). That job syncs local ERP master mirrors (`erp_sectors` / `erp_employees` / …) when `ZKTECO_ATTENDANCE_REPAIR_MASTER_SYNC_ENABLED` is true (default), and warms Redis / backfills null `sector_id` when `ZKTECO_ATTENDANCE_REPAIR_ENRICH_ENABLED` is true (default), without putting long ERP waits on the Livewire path. Do not leave `ZKTECO_ATTENDANCE_REPAIR_CLAMP_FUTURE=true` on permanently — use `--clamp-future` once for Aug-4-style both-wrong backfill.
+
+Dashboard performance indexes on `zkteco_raw_logs` (`created_at`, `(device_sn, created_at)`, `(endpoint, method, created_at)`) and `new_attendance_requests` support windowed dashboard stats and grid filters. Keep prune enabled so raw logs do not grow unbounded; dashboard totals reflect the recent window (default 48h), not lifetime row counts.
+
+## Raw log tiers
+
+| Tier | Typical endpoints | Stored |
+|------|-------------------|--------|
+| `heartbeat` | `GET /iclock/ping`, `getrequest`, `service/control` | SN, endpoint, method, IP, timestamp |
+| `slim` | `GET /iclock/cdata` init, empty POST acks | + query params |
+| `full` | `POST` rtlog, rtstate, tabledata, querydata | + `raw_body` until processed |
+
+Set `ZKTECO_RAW_LOG_HEARTBEAT_MODE=full` to restore legacy behavior (store full bodies on every poll).
+
+## Post-ingest purge
+
+When `ZKTECO_RAW_LOG_PURGE_BODY_AFTER_INGEST=true` (default), after successful handling:
+
+1. Attendance repair runs for the packet PINs (`--force --days=3 --skip-master-sync --skip-enrich`)
+2. `processed_at` and `body_purged_at` are set
+3. `raw_body`, `headers`, and `form_params` are set to `NULL`
+4. Metadata (`endpoint`, `query_params`, `device_sn`) remains for ~48h for dashboard stats and command-queue checks
+
+Repair reads **`zkteco_access_events`**, not `raw_body`. Transaction / rtlog bodies are nulled only when ingest created at least one access event **and** that narrow repair exited 0. If ingest created 0 events, or repair failed, `raw_body` stays so `zkteco:backfill-analytics` (and the next hourly leftover purge after a successful repair) can recover the punch.
+
+`php artisan zkteco:backfill-analytics` only processes rows where `raw_body IS NOT NULL`.
+
+SenseFace `POST /iclock/querydata` transaction dumps are multi-packet (~14 KB × ~33). Ingest nulls `raw_body` on **each** packet after that packet is parsed **and** PIN repair succeeds. Packets that produced no events keep their body until the **daily** prune: `zkteco:backfill-analytics` → repair → leftover purge → remaining unparsed `raw_body` null → `VACUUM ANALYZE`. Hourly leftover purge still only nulls bodies that already have `processed_at` **or** a linked `zkteco_access_events.raw_log_id`. Wait for the daily prune after GitHub auto-update, or queue **Run daily prune** on the dashboard, or run `php artisan zkteco:prune-data` once. Allocated size (`pg_database_size`) stays high until Super Admin **`/zkteco-vr.php`** (`zkteco:reclaim-raw-log-disk`, `VACUUM FULL`) when devices are quiet. Do not use `/zkteco-vd.php` after apply (frozen php-fpm class, no CLI status, Confirm doubles the path).
+
+## Repair before delete
+
+Every bulk delete and leftover body purge path runs `zkteco:repair-attendance-requests --force --days=` (config 14) `--skip-master-sync` first. Daily `zkteco:prune-data` **skips ERP enrich** (same as hourly cleanup); punch-safe date/time repair still runs from `zkteco_access_events`. The 15-minute repair schedule still enriches, but enrich failures are caught so that job does not fail the repair gate. `--pretend` does not write repair or backfill. If a clamp or rebuild would move a row onto a civil day that already has `(employee_id, request_date)`, repair **merges** into that destination (earliest in; **keep destination out** if already set; dest-day usable events overlay in, and out only when dest had none; best status, `mixed` device type) and deletes the source row instead of raising unique `new_attendance_requests_employee_request_date_unique`. Quiet-hours **`zkteco:reclaim-raw-log-disk`** is `VACUUM FULL` only — it does **not** run repair. If **date** repair still fails, cleanup **aborts** so ghost/future/wrong-day attendance is not frozen after logs disappear. The dashboard bar then shows an abort reason (`backfill_failed`, `attendance_repair_failed` plus truncated repair output, or the exception message) and the run **Started** time (app timezone) so a new abort is distinguishable from a cached one. The aborted percent is a generic marker (95% / 1/1), not VACUUM progress.
+
+Hikvision follows the same shape with its own command: `hikvision:repair-attendance-requests --force --days=14` (scheduled every 15 minutes). It is **merge-only** - it recomputes in/out from `hikvision_access_events` but never deletes a row and never clears a value ZKTeco owns on a `mixed` row, because a mixed row holds punches from both vendors. `hikvision_access_events` is never pruned, so it is always available as the repair source. This is also the backfill path for punches that were dropped before the out-only promotion fix: run it once after deploying to rebuild those days.
+
+Access events stay 90 days; the repair window is 14 days. Daily prune keeps **2 days** of `zkteco_raw_logs` (override with `ZKTECO_RAW_LOG_RETENTION_DAYS`). Older telemetry is removed only by `zkteco:prune-data` (03:15 schedule or dashboard **Run daily prune**). Preview lists both row deletes and stored bodies that will be nulled.
+
+## Scheduled maintenance
+
+| Command | Schedule | Action |
+|---------|----------|--------|
+| `zkteco:cleanup-raw-logs` | Hourly | Repair (14 days, skip master sync/enrich), then delete processed metadata past grace + old heartbeat rows + leftover bodies that are processed or linked to access events, then `VACUUM ANALYZE` |
+| `zkteco:prune-data` | Daily (`ZKTECO_PRUNE_SCHEDULE`, default 03:15, `withoutOverlapping()->runInBackground()`) | Backfill remaining **transaction/rtlog** payloads that are not already linked to access events (one failed packet does not abort the run), repair dates/times with **skip enrich** (abort if date repair fails), delete raw logs older than **2 days**, retention deletes, leftover + remaining body purge, then `VACUUM ANALYZE` only (no exclusive `VACUUM FULL`). Dashboard Preview must show the same row deletes **and** stored-body null counts. `pg_database_size` does **not** drop until Super Admin `/zkteco-vr.php`. The bar chip **Stored bodies** is the disk-relevant `raw_body IS NOT NULL` count. Aborted runs show the reason under **Daily prune aborted**. `runInBackground()` takes effect after `schedule:work` recycles. |
+| `attendance:mirror-mobile` | Every 15 minutes (`withoutOverlapping()`), registered and run only when **both** `INTEGRATION_SERVICE_TOKEN` (falling back to `ERP_API_TOKEN`) and `INTEGRATION_HRM_BASE_URL` are non-empty; the per-punch job sends the token only when provisioned | Queues `MirrorMobileDayToHrm` for `self_punch` rows with `device_type` `android`/`mixed` where `mirrored_at` is null or older than `updated_at`. `--days=7` (window) and `--dry-run` (list only). The job stamps `mirrored_at` only on a 2xx; a rejected day stays in the outbox and the job is retried 3× (10/60/300s backoff). |
+| `zkteco:reclaim-raw-log-disk` | On demand (quiet hours) | Super Admin **`/zkteco-vr.php`** forks `php artisan zkteco:reclaim-raw-log-disk --force`: `SET lock_timeout = '30s'` then `VACUUM (FULL, ANALYZE) "zkteco_raw_logs"`. The page auto-refreshes while waiting for the lock and shows `done` or a rose `failed` line (lock timeout / CLI error) plus the CLI log tail. Can 502 php-fpm only if FULL actually gets the exclusive lock. Do not overlap a running prune. `--pretend` prints size only. `/zkteco-vd.php` is left in place for old bookmarks but is frozen in opcache and must not be used. |
+
+Requires the per-minute Plesk `artisan schedule:run` task — see [`PLESK_RUNTIME_RUNBOOK.md`](PLESK_RUNTIME_RUNBOOK.md). Without it nothing in this table runs; `php artisan schedule:list` proves registration only, the Plesk task list's last-run time proves execution.
+
+## Configuration
+
+**Production-ready defaults live in `config/zkteco.php`.** You do not need to add `ZKTECO_*` variables to `.env` unless you want to override a value.
+
+If an existing `.env` still has **legacy** retention values (e.g. `ZKTECO_RAW_LOG_RETENTION_DAYS=90`, `ZKTECO_ACCESS_EVENT_RETENTION_DAYS=365`), remove or update those lines — they override config defaults.
+
+Queue `retry_after` must stay above the worker timeout, or the connection hands a still-running job to a second worker. The Docker stack pins Redis to `max(1800, REDIS_QUEUE_RETRY_AFTER)` in `config/queue.php` against `queue:work --tries=1 --timeout=900` in `deploy/docker-compose.yml`. On the Plesk host the connection is `database`, whose `retry_after` is `DB_QUEUE_RETRY_AFTER` (default **1900** seconds in `config/queue.php`, deliberately above both the worker Timeout 1800 and `SyncDeviceUsersJob::$timeout`) — see [`PLESK_RUNTIME_RUNBOOK.md`](PLESK_RUNTIME_RUNBOOK.md) for the worker settings.
+
+Footer **Backend/Frontend** SHAs prove php-fpm is serving the SHA files. They do **not** recycle php-fpm or `queue:work`. Production `php.ini` has `opcache.validate_timestamps=0`, so php-fpm keeps old PHP **classes**, Composer classmaps, and **compiled views** until the process dies or `opcache_reset()` runs inside php-fpm. Laravel `view:cache` hashes the **view path**, not contents, so it overwrites the same `storage/framework/views/*.php` file and opcache never reloads it.
+
+**Automatic FPM opcache on deploy SHA change:** middleware `ResetOpcacheOnDeploySha` (web + api) compares `.zkteco-backend-sha` to `storage/app/.zkteco-fpm-opcache-sha`. On mismatch it calls `opcache_reset()` inside the worker and writes the marker (`ZKTECO_OPCACHE_RESET_ON_DEPLOY_SHA`, default true). The **first authenticated page hit after apply** loads new classes without opening `/zkteco-pc.php`. Until that middleware itself is in opcache (first apply of this feature), open **`/zkteco-pc.php`** once as Super Admin.
+
+After a GitHub apply, you can still open **`/zkteco-pc.php`** once as Super Admin (do **not** use `/zkteco-prune-console.php` or `/zkteco-start-prune.php` — those filenames are already frozen in php-fpm). That new path binds `Request` before kernel bootstrap (same as `/zkteco-ks.php`), resets opcache, always prints a rose abort line from Redis (or `No abort reason recorded (stale worker or killed job).`), and Confirm forks `php artisan zkteco:prune-data` as a detached CLI child. Stay on `/zkteco-pc.php` until the run finishes or the rose line appears; then hard-refresh `/zkteco/dashboard`. CLI does not set `opcache.enable_cli`, so that child reads current `ZktecoPruneData`. Do not `queue:restart` immediately before queueing prune — the old worker can pop the job, abort silently, then quit. Activity timeline pink/rose stacks are iClock `/iclock/querydata`, not the prune abort UI.
+
+To shrink **allocated** `pg_database_size` after prune shows **Stored bodies: 0**, wait for GitHub apply, then open **`/zkteco-vr.php`** when devices are quiet. Stay on that page until the stage is **done** or rose **failed** (lock timeout leaves size unchanged). A brief Cloudflare 502 is possible only if `VACUUM FULL` gets the exclusive lock. Then hard-refresh the dashboard and expect Raw audit logs MB to drop (2-day metadata rows remain). Do **not** use `/zkteco-vd.php` (frozen, no status, Confirm doubles the URL). Do **not** overlap `/zkteco-vr.php` with `/zkteco-pc.php` or a scheduled prune.
+
+## Optional `.env` overrides
+
+Only set these when you need to change the built-in defaults:
+
+```env
+# ZKTECO_RAW_LOG_HEARTBEAT_MODE=slim
+# ZKTECO_RAW_LOG_PURGE_BODY_AFTER_INGEST=true
+# ZKTECO_RAW_LOG_PROCESSED_GRACE_HOURS=48
+# ZKTECO_RAW_LOG_HEARTBEAT_RETENTION_HOURS=48
+# ZKTECO_RAW_LOG_RETENTION_DAYS=2
+# ZKTECO_ACCESS_EVENT_RETENTION_DAYS=90
+# ZKTECO_DEVICE_STATUS_RETENTION_DAYS=14
+# ZKTECO_COMMAND_RETENTION_DAYS=14
+# ZKTECO_DEFAULT_PURGE_DAYS=30
+# ZKTECO_PRUNE_SCHEDULE=03:15
+# ZKTECO_PRUNE_ENABLED=false
+# ZKTECO_PRUNE_PURGE_UNPARSED_BODIES=true
+# REDIS_QUEUE_RETRY_AFTER=1800
+```
+
+## Dashboard cleanup
+
+Dashboard **Database Storage** and the always-visible prune percent bar are on `/zkteco/dashboard`. Every page footer shows **Backend** and **Frontend** Git SHAs: `.zkteco-backend-sha` after PHP/Blade rsync, `.zkteco-frontend-sha` after `npm run build`. They should match after a good apply; a missing frontend stamp or a mismatch means Vite did not finish. The updater image must be rebuilt (`-FullRebuild`) for those stamp writes, and `.zkteco-auto-update-sha` is still written after its health check — neither runs on the Plesk host, where a footer stuck at `Backend: waiting for GitHub apply` means the apply step wrote no stamp and the SHA-driven repair stays idle until `zkteco:repair-after-deploy-sha --force` runs once ([`PLESK_RUNTIME_RUNBOOK.md`](PLESK_RUNTIME_RUNBOOK.md)).
+
+`/zkteco/dashboard` → **Database Storage** (permission `zkteco.dashboard.maintenance`):
+
+| Action | Effect |
+|--------|--------|
+| **Run daily prune** | After GitHub apply, open **`/zkteco-pc.php`** once (resets php-fpm opcache). Confirm **on that page** and stay there until done or the rose abort line appears. Do not use `/zkteco-prune-console.php`. The first CLI spawn must come from `/zkteco-pc.php`. After that page has loaded once, a hard-refresh of the dashboard can Confirm to the same URL. Forks `php artisan zkteco:prune-data` (same as 03:15): backfill → repair dates (skip enrich; abort on date-repair failure) → delete raw logs older than 2 days → cleanup → body purge → `VACUUM ANALYZE`. Preview shows row deletes **and** stored bodies to null. Refuses if the bar is already active. Does not run in the HTTP request. The console aborted box always shows a rose line (`abort_reason` from Redis, or `No abort reason recorded (stale worker or killed job).`) and start time when present. |
+| **Reclaim disk** | Super Admin **`/zkteco-vr.php`** when devices are quiet, after prune shows **Stored bodies: 0** if allocated MB is still high. Forks `zkteco:reclaim-raw-log-disk --force` (`VACUUM FULL`, `lock_timeout=30s`). Stay until `done` or rose `failed`. A brief 502 is possible only if the lock is acquired. Do not use `/zkteco-vd.php`. Do not overlap a running prune. |
+
+The progress bar stays visible with **Hide details**. Table size cards open under **Show details**. There is no separate Optimize / Delete older than / Purge stored bodies control.
+
+## Key code locations
+
+| Component | Path |
+|-----------|------|
+| Tiered ingest + body purge | `app/Services/ZKTeco/ZktecoRawLogLifecycleService.php` |
+| iClock wiring | `app/Http/Controllers/ZKTeco/AdmsController.php` |
+| Maintenance / purge | `app/Services/ZKTeco/ZktecoDatabaseMaintenanceService.php` |
+| Prune progress | `app/Services/ZKTeco/ZktecoPruneProgress.php` |
+| Prune CLI spawn | `public/zkteco-pc.php` (opcache reset + CLI spawn; stay on page), `app/Http/Controllers/Web/ZktecoPcController.php`, `app/Services/ZKTeco/ZktecoPruneProcess.php` |
+| Disk reclaim | `public/zkteco-vr.php` (status + CLI spawn; stay on page), `app/Http/Controllers/Web/ZktecoVrController.php`, `app/Console/Commands/ZktecoReclaimRawLogDisk.php`, `app/Services/ZKTeco/ZktecoReclaimProgress.php`. Leave `public/zkteco-vd.php` in the tree; do not use it after apply. |
+| Restore mixed-packet past-shifts | `app/Console/Commands/ZktecoRestoreShiftedEventTimes.php` then existing repair |
+| Lifecycle CLI | `app/Console/Commands/ZktecoCleanupRawLogs.php` |
+| Retention CLI | `app/Console/Commands/ZktecoPruneData.php` |
+| Attendance repair gate | `app/Services/ZKTeco/AttendanceRepairGate.php` |
+| Attendance repair CLI | `app/Console/Commands/ZktecoRepairAttendanceRequests.php` |
+| After-deploy SHA repair | `app/Console/Commands/ZktecoRepairAfterDeploySha.php` |
+| Occupied-day merge | `app/Services/Attendance/AttendanceRequestDayMerger.php` |
+| Mobile day mirror (in) | `app/Services/MobileAttendanceMirrorService.php`, `app/Http/Controllers/Api/Integration/MobileAttendanceDayController.php` (cross-domain: no auth guard) |
+| Mobile day mirror (out) | `app/Jobs/MirrorMobileDayToHrm.php`, `app/Console/Commands/MirrorMobileAttendanceToHrm.php` |
+| Config | `config/zkteco.php` |
+| Migration | `database/migrations/2026_06_25_100000_add_zkteco_raw_log_lifecycle_columns.php` |
+
+## Operations checklist
+
+1. Deploy code, then `php artisan migrate --force` and `php artisan optimize:clear` — the deploy hook does not migrate ([`PLESK_RUNTIME_RUNBOOK.md`](PLESK_RUNTIME_RUNBOOK.md))
+2. Preview impact: `php artisan zkteco:cleanup-raw-logs --pretend` and `zkteco:prune-data --pretend`
+3. One-time cleanup on existing DB if needed: run both commands without `--pretend`
+4. Monitor the always-visible prune bar and **Show details** table sizes
+5. After a GitHub apply, open **`/zkteco-pc.php`** once as Super Admin, Confirm CLI prune on that page, and stay until done or rose abort. Then hard-refresh `/zkteco/dashboard`. Do not open `/zkteco-prune-console.php`. Footer SHAs prove the tree, not an opcache reload. Timeline pink is `/iclock/querydata`, not prune abort.
+6. After prune shows **Stored bodies: 0**, shrink allocated size with Super Admin `/zkteco-vr.php` when devices are quiet (do not overlap prune; do not use `/zkteco-vd.php`). Stay until done or rose failed. A brief 502 is possible only if FULL gets the lock. Then restore leftover mixed-packet past-shifts with `zkteco:restore-shifted-event-times --force` and repair from `/zkteco-pc.php` if needed — not overlapping reclaim.

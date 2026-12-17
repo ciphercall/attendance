@@ -1,0 +1,89 @@
+# =============================================================================
+#  Attendance Automation — fleet override
+#
+#  Merged on top of docker-compose.yml by the fleet provisioner:
+#    docker compose -f docker-compose.yml -f docker-compose.fleet.yml \
+#      --env-file .env -p attendance up -d --force-recreate
+#
+#  What it adds
+#    * pinned image tags (FLEET_IMAGE_TAG = git sha) for api/web/queue/scheduler
+#    * fleet.managed / fleet.slug labels so the janitor and teardown find them
+#    * hard resource caps and json-file log caps
+#
+#  The base file already carries the same log caps so a manual `docker compose
+#  up` cannot fill the disk; they are repeated here because this file is the
+#  contract the fleet's janitor reads.
+#
+#  Caps follow the registry's resources block (memoryMb=2688, cpus=3.0):
+#    api 1536m/1.5   queue 384m/0.5   scheduler 384m/0.5   web 256m/0.5   redis 128m/0.2
+# =============================================================================
+
+services:
+  api:
+    image: attendance/app:${FLEET_IMAGE_TAG:-latest}
+    labels:
+      fleet.managed: "true"
+      fleet.slug: "attendance"
+    mem_limit: 1536m
+    cpus: 1.5
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  queue:
+    image: attendance/app:${FLEET_IMAGE_TAG:-latest}
+    labels:
+      fleet.managed: "true"
+      fleet.slug: "attendance"
+    mem_limit: 384m
+    cpus: 0.5
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  scheduler:
+    image: attendance/app:${FLEET_IMAGE_TAG:-latest}
+    labels:
+      fleet.managed: "true"
+      fleet.slug: "attendance"
+    mem_limit: 384m
+    cpus: 0.5
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  web:
+    image: attendance/web:${FLEET_IMAGE_TAG:-latest}
+    labels:
+      fleet.managed: "true"
+      fleet.slug: "attendance"
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  redis:
+    labels:
+      fleet.managed: "true"
+      fleet.slug: "attendance"
+    mem_limit: 128m
+    cpus: 0.2
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

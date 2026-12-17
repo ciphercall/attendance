@@ -1,0 +1,932 @@
+[
+    {
+        "sl": 1,
+        "name": "Kazi Farms Ltd.",
+        "brand": "Kazi Farms Group / Kazi Feed",
+        "category": "both",
+        "feed": true,
+        "chicks": true,
+        "breeder": true,
+        "notes": "Feed and day-old chicks publicly identified"
+    },
+    {
+        "sl": 2,
+        "name": "Nourish Poultry & Hatchery Ltd.",
+        "brand": "Nourish",
+        "category": "both",
+        "feed": true,
+        "chicks": true,
+        "breeder": true,
+        "notes": "DOC and poultry feed operations"
+    },
+    {
+        "sl": 3,
+        "name": "Paragon Poultry Ltd.",
+        "brand": "Paragon Group / Paragon Feed",
+        "category": "both",
+        "feed": true,
+        "chicks": true,
+        "breeder": true,
+        "notes": "Integrated poultry and feed group"
+    },
+    {
+        "sl": 4,
+        "name": "C.P. Bangladesh Co. Ltd.",
+        "brand": "CP",
+        "category": "both",
+        "feed": true,
+        "chicks": true,
+        "breeder": true,
+        "notes": "Feed and poultry/chicks operations"
+    },
+    {
+        "sl": 5,
+        "name": "ACI Godrej Agrovet Pvt. Ltd.",
+        "brand": "ACI Godrej",
+        "category": "both",
+        "feed": true,
+        "chicks": true,
+        "breeder": true,
+        "notes": "Feed and day-old chicks"
+    },
+    {
+        "sl": 6,
+        "name": "Aftab Feed Products / Aftab Hatchery",
+        "brand": "Aftab Group",
+        "category": "both",
+        "feed": true,
+        "chicks": true,
+        "breeder": true,
+        "notes": "Feed, hatchery and breeder concerns"
+    },
+    {
+        "sl": 7,
+        "name": "Provita Group",
+        "brand": "Provita",
+        "category": "both",
+        "feed": true,
+        "chicks": true,
+        "breeder": true,
+        "notes": "Feed, hatcheries, breeders and chicks"
+    },
+    {
+        "sl": 8,
+        "name": "Aman Poultry & Hatchery / Aman Feed",
+        "brand": "Aman Group",
+        "category": "both",
+        "feed": true,
+        "chicks": true,
+        "breeder": true,
+        "notes": "Feed and DOC production"
+    },
+    {
+        "sl": 9,
+        "name": "Nahar Agro / Nahar Poultry Ltd.",
+        "brand": "Nahar",
+        "category": "both",
+        "feed": true,
+        "chicks": true,
+        "breeder": true,
+        "notes": "Feed and DOC operations"
+    },
+    {
+        "sl": 10,
+        "name": "Index Agro Industries Ltd.",
+        "brand": "Index Agro / X Feed",
+        "category": "both",
+        "feed": true,
+        "chicks": true,
+        "breeder": true,
+        "notes": "Feed and broiler/layer DOC"
+    },
+    {
+        "sl": 11,
+        "name": "Suguna Foods Bangladesh Pvt. Ltd.",
+        "brand": "Suguna",
+        "category": "both",
+        "feed": true,
+        "chicks": true,
+        "breeder": true,
+        "notes": "Breeder farms, hatcheries and feed mills"
+    },
+    {
+        "sl": 12,
+        "name": "Tamim Agro Industries / Tamim Hatchery",
+        "brand": "Tamim Group",
+        "category": "both",
+        "feed": true,
+        "chicks": true,
+        "breeder": true,
+        "notes": "Feed and hatchery/DOC operations"
+    },
+    {
+        "sl": 13,
+        "name": "Padma Feed & Chicks Ltd.",
+        "brand": "Padma",
+        "category": "both",
+        "feed": true,
+        "chicks": true,
+        "breeder": null,
+        "notes": "Feed and chicks by company identity Unknown"
+    },
+    {
+        "sl": 14,
+        "name": "Unique Hatchery & Feeds Ltd.",
+        "brand": "Fresh Feed / MGI",
+        "category": "both",
+        "feed": true,
+        "chicks": true,
+        "breeder": null,
+        "notes": "Hatchery and feed Unknown"
+    },
+    {
+        "sl": 15,
+        "name": "Enam Hatchery & Feeds Ltd.",
+        "brand": "Enam",
+        "category": "both",
+        "feed": true,
+        "chicks": true,
+        "breeder": null,
+        "notes": "Hatchery and feed Unknown"
+    },
+    {
+        "sl": 16,
+        "name": "Misham Feeds / Misham Breeder Farms & Hatchery",
+        "brand": "Misham Group / One Feed",
+        "category": "both",
+        "feed": true,
+        "chicks": true,
+        "breeder": true,
+        "notes": "Feed, breeder and hatchery"
+    },
+    {
+        "sl": 17,
+        "name": "Mars Chicks / Shushama Feed",
+        "brand": "Mars Group",
+        "category": "both",
+        "feed": true,
+        "chicks": true,
+        "breeder": null,
+        "notes": "Feed and DOC/chicks Unknown"
+    },
+    {
+        "sl": 18,
+        "name": "Quality Feeds Ltd. / Quality Breeders",
+        "brand": "Quality",
+        "category": "both",
+        "feed": true,
+        "chicks": true,
+        "breeder": true,
+        "notes": "Feed and breeder operations"
+    },
+    {
+        "sl": 19,
+        "name": "People's Poultry & Hatchery Ltd.",
+        "brand": "Demo Group",
+        "category": "both",
+        "feed": true,
+        "chicks": true,
+        "breeder": null,
+        "notes": "Poultry & hatchery; feed involvement noted Unknown"
+    },
+    {
+        "sl": 20,
+        "name": "Aleya Feeds Ltd.",
+        "brand": "Aleya",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 21,
+        "name": "Agro Industrial Trust",
+        "brand": "AIT Feed",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 22,
+        "name": "Lion Feeds Ltd.",
+        "brand": "Zadid Feed",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 23,
+        "name": "New Hope Feed Mill Bangladesh Ltd.",
+        "brand": "New Hope",
+        "category": "feed",
+        "feed": true,
+        "chicks": null,
+        "breeder": null,
+        "notes": "Bangladesh DOC line not verified in prior research Not verified"
+    },
+    {
+        "sl": 24,
+        "name": "United Feeds Ltd.",
+        "brand": "Fresh Feed",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 25,
+        "name": "Biswas Poultry & Fish Feeds Ltd.",
+        "brand": "Biswas",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 26,
+        "name": "Jayson Agrovet Ltd.",
+        "brand": "Jaso Feed",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 27,
+        "name": "Rupshi Feed Mills Ltd.",
+        "brand": "Teer Feed",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 28,
+        "name": "Krishibid Feed Ltd.",
+        "brand": "Krishibid",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 29,
+        "name": "Spectra Hexa Feeds Ltd.",
+        "brand": "Mega Feed",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 30,
+        "name": "Krishi Pannaya Feeds Ltd.",
+        "brand": "Krishi Pannaya",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 31,
+        "name": "Advanced Poultry & Fish Feeds Ltd.",
+        "brand": "Advanced",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 32,
+        "name": "Agrotech Feeds Ltd.",
+        "brand": "Agrotech",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 33,
+        "name": "AG Agro Industries Ltd.",
+        "brand": "A-1 Feed",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 34,
+        "name": "Popular Poultry & Fish Feeds Ltd.",
+        "brand": "Popular",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 35,
+        "name": "Agata Feed Mills Ltd.",
+        "brand": "Agata",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 36,
+        "name": "R.B Agro Ltd.",
+        "brand": "Cherish Feed",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 37,
+        "name": "SMS Feeds Ltd.",
+        "brand": "SMS",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 38,
+        "name": "Gazipur Feeds Ltd.",
+        "brand": "Gazipur",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 39,
+        "name": "R.R.P Agro Farms",
+        "brand": "RRP Feed",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 40,
+        "name": "The Aristocrat Agro Ltd.",
+        "brand": "Aristocrat",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 41,
+        "name": "Bangla Feed Mill Ltd.",
+        "brand": "Bangla Feed",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 42,
+        "name": "Alal Poultry & Fish Feed Ltd.",
+        "brand": "71 Feed",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 43,
+        "name": "S.B Poultry & Fish Feed Mills",
+        "brand": "S.B.",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 44,
+        "name": "Power Fish & Poultry Feed Ltd.",
+        "brand": "Power Feed",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 45,
+        "name": "Jessore Feed Ltd.",
+        "brand": "Jessore Feed",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 46,
+        "name": "Chittagong Feed Ltd.",
+        "brand": "Chittagong Feed",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 47,
+        "name": "Paragon Agro & Dairy Ltd. — Feed Division",
+        "brand": "Paragon",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 48,
+        "name": "Planet Feeds Ltd.",
+        "brand": "Planet",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 49,
+        "name": "Paradise Sun Company Ltd.",
+        "brand": "Paradise Feed",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 50,
+        "name": "Excel Feed Ltd.",
+        "brand": "EON Feed",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 51,
+        "name": "KNB Agro Industries Ltd.",
+        "brand": "KNB Feed",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 52,
+        "name": "Chhuya Agro Products Ltd.",
+        "brand": "Chhuya",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 53,
+        "name": "Toyo Feed Ltd.",
+        "brand": "DG Feed",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 54,
+        "name": "Victor Feeds Ltd.",
+        "brand": "Victor",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 55,
+        "name": "Premier Feeds Ltd.",
+        "brand": "Premier",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 56,
+        "name": "PCF Feed Industries",
+        "brand": "PCF",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 57,
+        "name": "Union Feeds Ltd.",
+        "brand": "Union",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 58,
+        "name": "Shugandha Feed Mills Ltd.",
+        "brand": "Shugandha",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 59,
+        "name": "Master Feed Agrotec Ltd.",
+        "brand": "Master Feed",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 60,
+        "name": "Matber Agro Industries Ltd.",
+        "brand": "Leader Feed",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 61,
+        "name": "Remico Agro Industries",
+        "brand": "My Feed",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 62,
+        "name": "Way Agro Industry Ltd.",
+        "brand": "Sujala Feed",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 63,
+        "name": "Ishwardi Feed Mills Ltd.",
+        "brand": "A Plus Feed",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 64,
+        "name": "Japfa Comfeed Bangladesh Pte. Ltd.",
+        "brand": "Japfa",
+        "category": "feed",
+        "feed": true,
+        "chicks": null,
+        "breeder": null,
+        "notes": "DOC line not verified in prior research Not verified"
+    },
+    {
+        "sl": 65,
+        "name": "ARMAN Feeds & Fisheries Ltd.",
+        "brand": "Pushtiraj Feed",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 66,
+        "name": "Islam Agrovet Ltd.",
+        "brand": "Modina Feed",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 67,
+        "name": "Abdullah Poultry Feed Mill",
+        "brand": "Abdullah",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 68,
+        "name": "AKIJ Agro Feed Ltd.",
+        "brand": "AKIJ Feed",
+        "category": "feed",
+        "feed": true,
+        "chicks": null,
+        "breeder": null,
+        "notes": "Bangladesh commercial DOC line not verified Not verified"
+    },
+    {
+        "sl": 69,
+        "name": "Nabil Feed Mills Ltd.",
+        "brand": "Nabil",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 70,
+        "name": "Haid Feed Bangladesh Ltd.",
+        "brand": "Haid",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 71,
+        "name": "Bengal Feed & Fisheries Ltd.",
+        "brand": "Bengal",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 72,
+        "name": "Dhaka Multi Feeds Ltd.",
+        "brand": "Dhaka Multi",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 73,
+        "name": "National Feed Mill Ltd.",
+        "brand": "National Feed",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 74,
+        "name": "Saudi Bangla Fish Feed Ltd.",
+        "brand": "Saudi Bangla",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 75,
+        "name": "Al Baraka Poultry & Fish Feed Industries",
+        "brand": "Al Baraka",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 76,
+        "name": "Bangla-UK Agro Products Ltd.",
+        "brand": "Bangla-UK",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 77,
+        "name": "Best Mix (BD) Ltd.",
+        "brand": "Best Mix",
+        "category": "feed",
+        "feed": true,
+        "chicks": false,
+        "breeder": false,
+        "notes": null
+    },
+    {
+        "sl": 78,
+        "name": "Nourish Grand Parents Ltd.",
+        "brand": "Nourish",
+        "category": "chicks",
+        "feed": false,
+        "chicks": true,
+        "breeder": true,
+        "notes": "Grandparent/breeder operation"
+    },
+    {
+        "sl": 79,
+        "name": "Paragon G.P. Ltd.",
+        "brand": "Paragon",
+        "category": "chicks",
+        "feed": false,
+        "chicks": true,
+        "breeder": true,
+        "notes": "Grandparent/breeder operation"
+    },
+    {
+        "sl": 80,
+        "name": "Aftab Hatchery Northern Ltd.",
+        "brand": "Aftab Group",
+        "category": "chicks",
+        "feed": false,
+        "chicks": true,
+        "breeder": true,
+        "notes": null
+    },
+    {
+        "sl": 81,
+        "name": "Aftab G.P. Farms Ltd.",
+        "brand": "Aftab Group",
+        "category": "chicks",
+        "feed": false,
+        "chicks": true,
+        "breeder": true,
+        "notes": null
+    },
+    {
+        "sl": 82,
+        "name": "Provita Hatcheries Ltd.",
+        "brand": "Provita",
+        "category": "chicks",
+        "feed": false,
+        "chicks": true,
+        "breeder": true,
+        "notes": null
+    },
+    {
+        "sl": 83,
+        "name": "Provita Breeders Ltd.",
+        "brand": "Provita",
+        "category": "chicks",
+        "feed": false,
+        "chicks": true,
+        "breeder": true,
+        "notes": null
+    },
+    {
+        "sl": 84,
+        "name": "Provita Chicks Ltd.",
+        "brand": "Provita",
+        "category": "chicks",
+        "feed": false,
+        "chicks": true,
+        "breeder": null,
+        "notes": "Unknown"
+    },
+    {
+        "sl": 85,
+        "name": "Provita Layer Hatcheries Ltd.",
+        "brand": "Provita",
+        "category": "chicks",
+        "feed": false,
+        "chicks": true,
+        "breeder": null,
+        "notes": "Unknown"
+    },
+    {
+        "sl": 86,
+        "name": "Classic Provita Agro Ltd.",
+        "brand": "Provita",
+        "category": "chicks",
+        "feed": false,
+        "chicks": true,
+        "breeder": null,
+        "notes": "Unknown"
+    },
+    {
+        "sl": 87,
+        "name": "Anwara Poultry & Hatchery Ltd.",
+        "brand": "Anwara",
+        "category": "chicks",
+        "feed": false,
+        "chicks": true,
+        "breeder": null,
+        "notes": "Unknown"
+    },
+    {
+        "sl": 88,
+        "name": "Index Poultry Pvt. Ltd.",
+        "brand": "Index",
+        "category": "chicks",
+        "feed": false,
+        "chicks": true,
+        "breeder": true,
+        "notes": null
+    },
+    {
+        "sl": 89,
+        "name": "Rafid Poultry & Hatchery Ltd.",
+        "brand": "Rafid",
+        "category": "chicks",
+        "feed": false,
+        "chicks": true,
+        "breeder": null,
+        "notes": "Unknown"
+    },
+    {
+        "sl": 90,
+        "name": "V.I.P. Shahadat Poultry & Hatchery Ltd.",
+        "brand": "V.I.P. Shahadat",
+        "category": "chicks",
+        "feed": false,
+        "chicks": true,
+        "breeder": null,
+        "notes": "Unknown"
+    },
+    {
+        "sl": 91,
+        "name": "Mono Hatchery Ltd.",
+        "brand": "Mono Group",
+        "category": "chicks",
+        "feed": false,
+        "chicks": true,
+        "breeder": null,
+        "notes": "Commercial DOC advertised Unknown"
+    },
+    {
+        "sl": 92,
+        "name": "Bangladesh Agro Farms Ltd.",
+        "brand": "Bangladesh Agro",
+        "category": "chicks",
+        "feed": false,
+        "chicks": true,
+        "breeder": null,
+        "notes": "Unknown"
+    },
+    {
+        "sl": 93,
+        "name": "BRAC Poultry",
+        "brand": "BRAC",
+        "category": "chicks",
+        "feed": null,
+        "chicks": null,
+        "breeder": null,
+        "notes": "Current operating status should be separately verified Not verified Historical/Verify"
+    }
+]
