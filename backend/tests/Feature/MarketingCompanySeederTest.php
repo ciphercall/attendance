@@ -107,7 +107,7 @@ class MarketingCompanySeederTest extends TestCase
         // normalised.
         $company = MktCompany::query()->where('source_id', 19)->firstOrFail();
 
-        $this->assertSame("People's Poultry & Hatchery Ltd.", $company->name);
+        $this->assertSame("Demo Poultry & Hatchery Ltd.", $company->name);
     }
 
     public function test_every_row_is_curated_so_a_sync_cannot_overwrite_it(): void

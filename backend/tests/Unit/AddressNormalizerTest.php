@@ -40,8 +40,8 @@ class AddressNormalizerTest extends TestCase
         );
 
         $this->assertSame(
-            'House 3, Road 2, Maghbazar, Dhaka-1217, Bangladesh',
-            $this->normalizer->clean('House 3, Road 2, Maghbazar, Dhaka-1217, Bangladesh'),
+            'House 3, Road 2, Demo City, Bangladesh',
+            $this->normalizer->clean('House 3, Road 2, Demo City, Bangladesh'),
         );
     }
 

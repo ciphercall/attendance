@@ -64,7 +64,7 @@ class MarketingCompanySyncTest extends TestCase
     public function test_a_matching_sales_company_changes_nothing_at_all(): void
     {
         $created = MktCompany::query()->create([
-            'name' => "People's Poultry & Hatchery Ltd.",
+            'name' => "Demo Poultry & Hatchery Ltd.",
             'source' => 'manual',
             'source_id' => 19,
             'breeder' => null,
@@ -73,18 +73,18 @@ class MarketingCompanySyncTest extends TestCase
         ]);
 
         $this->fakeSalesCompanies([
-            ['id' => 3, 'name' => "PEOPLE'S POULTRY & HATCHERY LTD."],
+            ['id' => 3, 'name' => "DEMO POULTRY & HATCHERY LTD."],
         ]);
 
         $stats = app(MarketingCompanySyncService::class)->sync();
 
         $this->assertSame(0, $stats['created']);
         $this->assertSame(1, $stats['skipped_local']);
-        $this->assertSame(["PEOPLE'S POULTRY & HATCHERY LTD."], $stats['conflicting']);
+        $this->assertSame(["DEMO POULTRY & HATCHERY LTD."], $stats['conflicting']);
 
         // Not just the row — every field on it.
         $fresh = MktCompany::query()->findOrFail($created->id);
-        $this->assertSame("People's Poultry & Hatchery Ltd.", $fresh->name);
+        $this->assertSame("Demo Poultry & Hatchery Ltd.", $fresh->name);
         $this->assertSame('manual', $fresh->source);
         $this->assertSame('Demo Group', $fresh->brand);
         $this->assertNull($fresh->breeder);
