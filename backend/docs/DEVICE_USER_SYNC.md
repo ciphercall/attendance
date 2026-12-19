@@ -770,6 +770,14 @@ Purge runs through `DeviceUserChangeService::apply($ids, 'delete', 'manual_purge
 device's outcome is reported individually and an offline device keeps a pending task for the retry cron.
 "Select page", "Clear" and the employee-first action bar are unchanged.
 
+**Nightly safety net.** The scheduler runs `devices:nightly-sync` every day at 00:00 local
+(`APP_TIMEZONE`, default `Asia/Dhaka`): it first refreshes the approved ERP directory through the same
+`ErpMasterDataSyncService::sync()` as `zkteco:sync-erp-master-data --force`, then runs the incremental
+device-first sync described here (`DeviceUserSyncService::syncAll()` — every active employee × every
+approved device, queuing only missing, renamed, or face-owing users). If the directory refresh fails, the
+device push still runs from the existing mirror. Gates: `DEVICE_NIGHTLY_SYNC_ENABLED` (default `true`) and
+`DEVICE_NIGHTLY_SYNC_SCHEDULE` (default `00:00`); manual run `php artisan devices:nightly-sync`.
+
 ## 14. Employee lifecycle sync from HRM
 
 `POST /api/v1/integration/employee-device-sync` (outside the auth guards, bearer-checked against

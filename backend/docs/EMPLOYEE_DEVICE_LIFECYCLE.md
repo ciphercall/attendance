@@ -145,6 +145,29 @@ A rename can silently stop in exactly two places, and they are distinguishable:
 
 `source` values: `hrm_approval`, `hrm_termination`, `manual_purge`.
 
+## Nightly reconciliation (safety net)
+
+HRM lifecycle events plus the retry cron cover the normal path; the nightly job is the
+safety net for a missed approval event or a device that was offline past the retry window.
+Every day at **00:00 local** (`APP_TIMEZONE`, default `Asia/Dhaka`) the scheduler runs:
+
+```bash
+php artisan devices:nightly-sync
+```
+
+1. **Directory refresh** — the same `ErpMasterDataSyncService::sync()` that
+   `zkteco:sync-erp-master-data --force` runs, so the approved HRM directory (and its
+   terminated sweep) is current before anything is pushed. If the refresh fails, the
+   failure is recorded on the ERP sync status and logged, and step 2 still runs from the
+   existing mirror.
+2. **Device push** — `DeviceUserSyncService::syncAll()`: every active employee × every
+   approved ZKTeco/Hikvision device, incremental (device-first), so only missing, renamed,
+   or face-owing users are queued.
+
+Gates: `DEVICE_NIGHTLY_SYNC_ENABLED` (default `true`) and `DEVICE_NIGHTLY_SYNC_SCHEDULE`
+(default `00:00`). Manual run: `php artisan devices:nightly-sync`. The scheduled entry
+uses `withoutOverlapping()` and `runInBackground()`, like the other daily jobs.
+
 ## Deployment notes
 
 - **Plesk host (`attendance.ciphercall.dev`)**: after deploy run `php artisan migrate --force` and confirm

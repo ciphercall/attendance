@@ -196,6 +196,19 @@ That task replays employee approve/terminate changes that hit an offline device
 (see [`EMPLOYEE_DEVICE_LIFECYCLE.md`](./EMPLOYEE_DEVICE_LIFECYCLE.md)); it is gated on
 `DEVICE_CHANGE_RETRY_ENABLED`, which defaults to `true`.
 
+The nightly roster convergence job is registered the same way:
+
+```bash
+<PHP> artisan schedule:list | grep devices:nightly-sync
+```
+
+Expect `0 0 * * *`. It refreshes the approved HRM directory and then queues every active
+employee onto every approved device
+(see [`EMPLOYEE_DEVICE_LIFECYCLE.md`](./EMPLOYEE_DEVICE_LIFECYCLE.md#nightly-reconciliation-safety-net)).
+It rides the existing every-minute `schedule:run` Plesk task — **no extra Plesk scheduled
+task is needed**. Gate: `DEVICE_NIGHTLY_SYNC_ENABLED` (default `true`); time:
+`DEVICE_NIGHTLY_SYNC_SCHEDULE` (default `00:00`).
+
 ## Queue worker
 
 A worker is required for the app's two queue jobs: `MirrorMobileDayToHrm` (mobile days going to HRM) and
