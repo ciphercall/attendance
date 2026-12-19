@@ -5,7 +5,7 @@ return [
     | Cross-device user sync. Credentials that exist on both vendors (PEM/PIN,
     | card number, keypad password) are pushed to every selected device.
     | Biometric templates are only fanned out to devices of the same vendor:
-    | ZKTeco and Hikvision encodings are not convertible. 
+    | ZKTeco and Hikvision encodings are not convertible.
     */
     'sync' => [
         'enabled' => env('DEVICE_USER_SYNC_ENABLED', true),
@@ -26,6 +26,16 @@ return [
         'max_attempts' => max(1, (int) env('DEVICE_CHANGE_RETRY_MAX_ATTEMPTS', 6)),
         'expire_hours' => max(1, (int) env('DEVICE_CHANGE_RETRY_EXPIRE_HOURS', 24)),
         'backoff_minutes' => [5, 15, 30, 60, 120, 240],
+    ],
+
+    /*
+    | Nightly roster convergence (scheduler): refresh the approved HRM
+    | directory, then push every active employee onto every approved device.
+    | Incremental; runs at local midnight (APP_TIMEZONE, default Asia/Dhaka).
+    */
+    'nightly_sync' => [
+        'enabled' => (bool) env('DEVICE_NIGHTLY_SYNC_ENABLED', true),
+        'schedule' => (string) env('DEVICE_NIGHTLY_SYNC_SCHEDULE', '00:00'),
     ],
 
     /*

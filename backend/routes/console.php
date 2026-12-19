@@ -100,6 +100,17 @@ if (config('erp.enabled') && config('erp.master_sync.enabled')) {
         ->runInBackground();
 }
 
+// Nightly roster convergence: refresh the HRM approved directory, then push
+// every active employee onto every approved device. Safety net for a missed
+// HRM approval event or a device that was offline past the retry window.
+// Incremental — only missing, renamed, or face-owing users are queued.
+if (config('devices.nightly_sync.enabled', true)) {
+    Schedule::command('devices:nightly-sync')
+        ->dailyAt(config('devices.nightly_sync.schedule', '00:00'))
+        ->withoutOverlapping()
+        ->runInBackground();
+}
+
 // Mobile punches are mirrored to HRM, the single mobile sink. A day leaves the
 // outbox only when HRM answers 2xx and `mirrored_at` is stamped. Registered
 // unconditionally: the command itself warns and no-ops when integration is
