@@ -298,6 +298,26 @@ return [
         ],
     ],
     [
+        // PCNS inbox: available to every authenticated user, which is why the
+        // entry is `auth_only` instead of permission gated (NavigationService
+        // still requires a permission-free opt-in). The rule editor lives one
+        // click away inside the inbox and is guarded by `notification.manage`.
+        'key' => 'notifications',
+        'label' => 'Notifications',
+        'icon' => 'inbox',
+        'description' => 'Personal alert inbox and rules',
+        'children' => [
+            [
+                'label' => 'Inbox',
+                'route' => 'pcns.notifications',
+                'auth_only' => true,
+                'icon' => 'inbox',
+                'description' => 'Your pending device and attendance alerts',
+                'active' => ['pcns.notifications', 'pcns.notifications.rules'],
+            ],
+        ],
+    ],
+    [
         'key' => 'settings',
         'label' => 'Settings',
         'icon' => 'settings',

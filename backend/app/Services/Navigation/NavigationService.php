@@ -52,11 +52,21 @@ class NavigationService
         $routeName = (string) ($item['route'] ?? '');
         $permission = (string) ($item['permission'] ?? '');
 
-        if ($routeName === '' || $permission === '' || ! Route::has($routeName)) {
+        if ($routeName === '' || ! Route::has($routeName) || $user === null) {
             return false;
         }
 
-        return $user !== null && $this->accessControl->userCan($user, $permission);
+        // Opt-in for entries every signed-in user may open (the PCNS inbox).
+        // Everything else still requires a named permission.
+        if (! empty($item['auth_only'])) {
+            return true;
+        }
+
+        if ($permission === '') {
+            return false;
+        }
+
+        return $this->accessControl->userCan($user, $permission);
     }
 
     public function isActive(array $item): bool

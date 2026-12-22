@@ -57,5 +57,13 @@ return [
         'reports.markets.view',
         'reports.dealers.view',
         'reports.farms.view',
+
+        // PCNS notifications. `notification.manage` gates the rule editor
+        // (super admin or an explicit role grant — `is_admin` is not enough);
+        // the two `*.notify` permissions are the per-event approver grants the
+        // recipient resolver looks up. No app-code prefix.
+        'notification.manage',
+        'device.offline.notify',
+        'employee.absent.notify',
     ],
 ];
