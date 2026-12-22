@@ -46,8 +46,10 @@ return Application::configure(basePath: dirname(__DIR__))
         // Device endpoints were registered outside `api/*`, so any exception
         // there rendered an HTML page the terminal cannot parse (it then retried
         // the same payload forever). Render protocol-shaped errors instead.
+        // `pcns/*` is the browser's JSON notification API: a redirect or an HTML
+        // error page there would break the bell/inbox fetch calls.
         $exceptions->shouldRenderJsonWhen(
-            fn (Request $request) => $request->is('api/*') || $request->is('hikvision/*'),
+            fn (Request $request) => $request->is('api/*') || $request->is('hikvision/*') || $request->is('pcns/*'),
         );
 
         $exceptions->render(function (\Throwable $e, Request $request) {
