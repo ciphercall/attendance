@@ -100,7 +100,9 @@ services:
     expose:
       - "9000"
     networks:
-      - fleet-net
+      fleet-net:
+        aliases:
+          - attendance-api
     depends_on:
       redis:
         condition: service_healthy
