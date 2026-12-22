@@ -323,3 +323,12 @@ Disabled by default:
 - Carried limitations: no device terminals are provisioned; scheduler warnings
   for the mirror/pull tasks are expected; `storage/` state lives in the
   `attendance-storage` volume, not the image.
+
+## PCNS notifications (fleet)
+
+This app runs against its own isolated PCNS hub, fleet entry `pcns-attendance` (`https://pcns-attendance.ciphercall.dev`, upstream 8117/8118-style port range 8115-8118). The app's fleet entry sets `PCNS_ENABLED=true`, `PCNS_SANDBOX=false`, `PCNS_APP_CODE=attendance_demo`, `PCNS_URL`, `PCNS_KEY_ID`, `PCNS_REVERB_URL`, `PCNS_REVERB_KEY`, `PCNS_FRONTEND_ORIGIN` and shares `PCNS_SECRET` with the hub entry via the gatekeeper `env.secretRefs` mechanism (`/opt/fleet/secrets/pcns_attendance_secret`).
+
+- Blade/Livewire pages read `config('pcns.enabled')` on the server, so no Vite flag is needed; the fleet env override enables the live inbox and demo CRUD fallback when disabled.
+- After the first deploy/warm, run the one-off bootstrap inside the api container: `php artisan pcns:bootstrap` (syncs routes/event-types + user/company catalog). Add `--demo` on the demo to enable demo rules and seed a sample notification.
+- The scheduler container runs `pcns:dispatch`, `pcns:reminders`, `pcns:scan` and `pcns:sync-catalog`.
+- Hub contract and operations: https://github.com/ciphercall/pcns (`docs/INTEGRATION_GUIDE.md`, `docs/OPERATIONS.md`). Project runbook lives in the office repo's `docs/PCNS_*.md`.
