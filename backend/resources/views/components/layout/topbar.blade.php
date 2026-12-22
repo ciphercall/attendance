@@ -35,6 +35,8 @@
     </div>
 
     <div class="flex items-center gap-1.5 sm:gap-2">
+        <x-layout.pcns-bell />
+
         <button
             type="button"
             class="ui-btn-secondary ui-btn-sm !px-2.5"

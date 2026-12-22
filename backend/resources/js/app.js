@@ -5,6 +5,7 @@ window.flatpickr = flatpickr;
 
 import './google-maps-loader.js';
 import './location-popover.js';
+import './pcns.js';
 import './zkteco-charts.js';
 import './report-charts.js';
 import './report-maps.js';
