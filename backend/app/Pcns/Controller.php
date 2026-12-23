@@ -9,9 +9,13 @@ use Illuminate\Validation\Rule;
 
 /**
  * JSON endpoints behind `/pcns/*` (web session auth, see routes/pcns.php).
- * The browser never talks to the hub directly: these endpoints mint the
- * short-lived user token, proxy the inbox as the authenticated identity, and
- * own the rule CRUD with optimistic versioning.
+ *
+ * Notifications are stored in this project's own `pcns_notifications` /
+ * `pcns_events` tables (no external hub): the inbox queries them directly,
+ * scoped to the authenticated user and their company access, deep links are
+ * re-checked against Access::canView on every click, and the rule CRUD runs
+ * locally with optimistic versioning. Realtime delivery is an optional
+ * same-origin Reverb socket (`context.socket`); without it the frontend polls.
  */
 class Controller
 {
@@ -28,14 +32,14 @@ class Controller
         $u = $this->user();
 
         return [
-            'enabled' => config('pcns.enabled') && Schema::hasTable('pcns_outbox'),
+            'enabled' => config('pcns.enabled') && Schema::hasTable('pcns_notifications'),
             'sandbox' => config('pcns.sandbox'),
             'app' => (string) config('pcns.app'),
             'companies' => Access::companies($u),
             'manage' => config('pcns.enabled')
                 && Schema::hasTable('pcns_rules')
                 && Access::allows($u, 'notification.manage'),
-            'socket' => (bool) (config('pcns.reverb_key') && config('pcns.reverb_url')),
+            'socket' => Realtime::enabled(),
             'events' => Events::meta(),
         ];
     }
@@ -43,14 +47,26 @@ class Controller
     public function socket()
     {
         $u = $this->user();
+        if (! Realtime::enabled()) {
+            return response()->json([
+                'user_id' => (int) $u->id,
+                'token' => null,
+                'key_id' => null,
+                'channel' => 'private-user.'.$u->id,
+                'url' => null,
+                'key' => null,
+                'socket' => false,
+            ])->header('Cache-Control', 'no-store');
+        }
 
         return response()->json([
             'user_id' => (int) $u->id,
-            'token' => Client::token($u, 'socket', Access::companies($u)->pluck('id')->all()),
-            'key_id' => config('pcns.key'),
+            'token' => Realtime::token($u),
+            'key_id' => null,
             'channel' => 'private-user.'.$u->id,
-            'url' => config('pcns.reverb_url'),
-            'key' => config('pcns.reverb_key'),
+            'url' => Realtime::browserUrl(),
+            'key' => Realtime::config()['key'],
+            'socket' => true,
         ])->header('Cache-Control', 'no-store');
     }
 
@@ -61,12 +77,20 @@ class Controller
             'socket_id' => ['required', 'regex:/^\d+\.\d+$/D'],
             'token' => ['required', 'string', 'max:8192'],
         ]);
+        abort_unless(Realtime::enabled(), 403);
+        abort_unless(Realtime::verifyToken($v['token'], $u), 403);
 
-        return Client::authorize($v['token'], $v['socket_id'], 'private-user.'.$u->id);
+        return Realtime::authorize($v['socket_id'], 'private-user.'.$u->id);
     }
 
     public function inbox(Request $r, ?string $action = null)
     {
+        // routes/pcns.php mounts read-all as `POST inbox/read-all` without an
+        // {action} parameter, so the action arrives as the path, not as a
+        // controller argument.
+        if ($action === null && $r->is('pcns/inbox/read-all')) {
+            $action = 'read-all';
+        }
         $u = $this->user();
         $v = $r->validate([
             'company' => 'sometimes|integer|min:1',
@@ -77,10 +101,10 @@ class Controller
             'after_id' => 'sometimes|integer|min:0',
             'user_id' => 'prohibited',
         ]);
-        $refs = Access::companies($u)->pluck('id')->all();
+        $refs = Access::companies($u)->pluck('id')->map(fn ($id) => (string) $id)->all();
         if (isset($v['company'])) {
-            abort_unless(in_array($v['company'], $refs), 403);
-            $refs = [$v['company']];
+            abort_unless(in_array((string) $v['company'], $refs, true), 403);
+            $refs = [(string) $v['company']];
             unset($v['company']);
         }
         if ($action === 'resolve') {
@@ -90,27 +114,87 @@ class Controller
             ]);
             $record = Events::routeRecord($link['route_key'], (int) $link['record_id']);
             abort_unless($record && Access::canView($u, $link['route_key'], $record), 403);
-            $url = Client::proxy($u, $refs, 'GET', 'routes/resolve', $link)['data']['url'];
-            $origin = rtrim((string) config('pcns.origin'), '/');
+            $pattern = (string) Events::routes()[$link['route_key']]['url_pattern'];
+            $path = str_replace('{id}', (string) $link['record_id'], $pattern);
             abort_unless(
-                str_starts_with($url, $origin.'/')
-                    && preg_match(
-                        '#^/[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*$#D',
-                        substr($url, strlen($origin)),
-                    ),
+                (bool) preg_match('#^/[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*$#D', $path),
                 403,
             );
 
-            return ['path' => substr($url, strlen($origin))];
+            return ['path' => $path];
+        }
+        $q = $this->inboxQuery($u, $refs, $v);
+        if ($action === 'unread-count') {
+            return ['data' => ['unread' => $q->whereNull('read_at')->count()]];
+        }
+        if ($action === 'read-all') {
+            $q->whereNull('read_at');
+            $snapshot = (int) ((clone $q)->max('id') ?? 0);
+            $updated = $q->where('id', '<=', $snapshot)->update([
+                'read_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            return ['data' => ['updated' => $updated, 'through_id' => $snapshot]];
+        }
+        if ($action !== null && preg_match('#^([0-9]+)/read$#D', $action, $m)) {
+            $row = $this->inboxQuery($u, $refs, $v)->where('id', (int) $m[1]);
+            abort_unless((clone $row)->exists(), 404);
+            $row->whereNull('read_at')->update([
+                'read_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            return ['success' => true];
+        }
+        $page = $q->orderByDesc('created_at')->orderByDesc('id')
+            ->cursorPaginate($r->integer('limit', 25));
+
+        return [
+            'data' => collect($page->items())->map(fn ($row) => $this->presentInboxRow($row))->all(),
+            'next_cursor' => $page->nextCursor()?->encode(),
+        ];
+    }
+
+    private function inboxQuery($u, array $refs, array $v)
+    {
+        $q = DB::table('pcns_notifications')
+            ->where('user_id', $u->id)
+            ->whereIn('company_ref', $refs);
+        if (isset($v['priority'])) {
+            $q->where('priority', $v['priority']);
+        }
+        if (! empty($v['unread'])) {
+            $q->whereNull('read_at');
+        }
+        if (isset($v['after_id'])) {
+            $q->where('id', '>', $v['after_id']);
         }
 
-        return Client::proxy(
-            $u,
-            $refs,
-            $r->method(),
-            'notifications'.($action ? '/'.$action : ''),
-            $v,
-        );
+        return $q;
+    }
+
+    private function presentInboxRow(object $row): array
+    {
+        $def = Events::get((string) $row->event_key);
+
+        return [
+            'id' => (int) $row->id,
+            'user_id' => (int) $row->user_id,
+            'event_key' => $row->event_key,
+            'schema_version' => (int) $row->schema_version,
+            'record_type' => $row->record_type,
+            'record_id' => (string) $row->record_id,
+            'company_ref' => $row->company_ref,
+            'title' => json_decode((string) $row->title, true),
+            'body' => json_decode((string) $row->body, true),
+            'priority' => $row->priority,
+            'mandatory' => (bool) $row->mandatory,
+            'read_at' => $row->read_at,
+            'unread' => $row->read_at === null,
+            'route_key' => $def['route_key'] ?? null,
+            'created_at' => $row->created_at,
+        ];
     }
 
     private function rule($id)
@@ -145,11 +229,8 @@ class Controller
                 ->latest('id')
                 ->limit(20)
                 ->get(),
-            'outbox' => DB::table('pcns_outbox')
-                ->selectRaw('status, count(*) as total')
-                ->groupBy('status')
-                ->get(),
-            'paused' => (bool) cache('pcns-paused'),
+            'outbox' => [],
+            'paused' => false,
             'events' => Events::meta(),
         ];
     }
