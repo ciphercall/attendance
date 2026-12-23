@@ -6,19 +6,24 @@ return [
     |--------------------------------------------------------------------------
     | PCNS — Project Change Notification Service
     |--------------------------------------------------------------------------
-    | Every project instance runs its own isolated PCNS Hub. `app` is the code
-    | this instance registered on that hub; every event_key and route_key is
-    | prefixed with it at runtime (`{app}.device.offline`, `{app}.device.view`).
-    | Permissions are never prefixed (`device.offline.notify`,
-    | `employee.absent.notify`, `notification.manage`).
+    | Notifications are embedded in this project: every rule match writes
+    | `pcns_events` / `pcns_notifications` rows in this database and the
+    | `/pcns/*` inbox reads them directly. There is no external hub.
+    |
+    | `app` is the code this instance prefixes its event and route keys with
+    | (`{app}.device.offline`, `{app}.device.view`). Permissions are never
+    | prefixed (`device.offline.notify`, `employee.absent.notify`,
+    | `notification.manage`).
     |
     | This is the generalized Attendance Automation copy: its app code is
-    | `attendance_demo` and its hub database is `pcns_attendance_demo`.
+    | `attendance_demo`. Realtime push is optional — it turns on only when a
+    | same-origin Reverb app is configured (REVERB_APP_ID / KEY / SECRET, see
+    | config/reverb.php); without it the bell and inbox poll.
     */
 
     'enabled' => (bool) env('PCNS_ENABLED', false),
 
-    // Sandbox writes outbox rows with status=sandbox and never calls the hub.
+    // Sandbox writes the pcns_events row with status=sandbox and no inbox rows.
     'sandbox' => (bool) env('PCNS_SANDBOX', true),
 
     'app' => (string) env('PCNS_APP_CODE', 'attendance_demo'),
@@ -26,13 +31,14 @@ return [
     // This app is single-company: every record maps to this company reference.
     'company_ref' => (string) env('PCNS_COMPANY_REF', '1'),
 
-    'url' => (string) env('PCNS_URL', ''),
-    'key' => (string) env('PCNS_KEY_ID', ''),
-    'secret' => (string) env('PCNS_SECRET', ''),
-    'reverb_url' => (string) env('PCNS_REVERB_URL', ''),
-    'reverb_key' => (string) env('PCNS_REVERB_KEY', ''),
+    // Optional same-origin Reverb channel. `reverb_url` is the browser-facing
+    // ws(s) URL (unset = derive from the current request host);
+    // `reverb_internal_url` is the server-to-server publish endpoint used for
+    // the best-effort `inbox.changed` signal after commit.
+    'reverb_url' => env('PCNS_REVERB_URL'),
+    'reverb_internal_url' => env('PCNS_REVERB_INTERNAL_URL', 'http://127.0.0.1:8080'),
+
     'origin' => (string) env('PCNS_FRONTEND_ORIGIN', env('APP_URL', 'http://127.0.0.1')),
-    'allow_http' => (bool) env('PCNS_ALLOW_HTTP', false),
 
     /*
     | Device-offline detector. A terminal only leaves an /iclock raw log (ZKTeco)
