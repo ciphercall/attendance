@@ -1,14 +1,16 @@
-# PCNS Notifications (Attendance, generalized demo instance)
+# PCNS Notifications (Attendance, generalized instance)
 
-This app runs its **own isolated PCNS Hub instance** (no sharing with other projects). This document
-covers the project-side integration; the hub itself is the standalone `pcns` repository
-(`docs/INTEGRATION_GUIDE.md`, `docs/ARCHITECTURE.md`).
+Notifications are **embedded in this app**. A rule match writes a row to
+`pcns_events` and, unless sandboxed, one row per resolved recipient to
+`pcns_notifications` — both in this project's own database, inside the business
+transaction. The `/pcns/*` endpoints read those tables directly: there is no
+external hub, no HTTP client and no outbox/dispatch hop. Realtime push is an
+optional **same-origin Reverb** channel; without it the bell and inbox poll.
 
-- Generalized instance: app code `attendance_demo`, hub port **8014**, Reverb port **8094**, database
-  `pcns_attendance_demo`. (The office copy of this app uses `attendance` + `pcns_attendance`.)
-- Event keys and route keys are prefixed with `config('pcns.app')` at runtime
-  (`attendance_demo.device.offline`, `attendance_demo.device.view`); **permissions are never prefixed**
-  (`device.offline.notify`, `employee.absent.notify`, `notification.manage`).
+- Instance app code: `config('pcns.app')` (default `attendance_demo`). Event keys and route keys are
+  prefixed with it at runtime (`attendance_demo.device.offline`, `attendance_demo.device.view`);
+  **permissions are never prefixed** (`device.offline.notify`, `employee.absent.notify`,
+  `notification.manage`).
 - Single-company app: `config('pcns.company_ref')` (default `1`) is the only company reference; the
   rule editor locks the company selector to it and the inbox refuses any other `company` filter.
 
@@ -16,40 +18,50 @@ covers the project-side integration; the hub itself is the standalone `pcns` rep
 
 | File | Purpose |
 |---|---|
-| `config/pcns.php` | `enabled`, `sandbox`, `app`, `company_ref`, `url`, `key`, `secret`, `reverb_url`, `reverb_key`, `origin`, `allow_http` + detector windows (`offline.grace_minutes`, `absent.cutoff`, `absent.skip_weekend`, `absent.max_per_scan`) |
-| `app/Pcns/Client.php` | HMAC-signed hub calls, short-lived user tokens (`inbox`/`socket`), inbox/socket proxy, schema/catalog sync |
+| `config/pcns.php` | `enabled`, `sandbox`, `app`, `company_ref`, `origin`, `reverb_url`, `reverb_internal_url` + detector windows (`offline.grace_minutes`, `absent.cutoff`, `absent.skip_weekend`, `absent.max_per_scan`) |
+| `config/reverb.php` | Reverb server + app credentials (`REVERB_APP_ID`/`KEY`/`SECRET`). Optional: when unset the realtime socket stays off and the UI polls |
 | `app/Pcns/Events.php` | Event catalog (2 events), record loaders, route registry, placeholders, conditions, both detectors (`scan()`), reminder candidates, default rules |
-| `app/Pcns/Access.php` | Active-user/permission checks (Spatie + `is_super_admin`/`is_admin` flags), sector scope (`user_manages_sectors`), record `canView`, recipient resolution, catalog/lookup data |
-| `app/Pcns/Outbox.php` | Transactional outbox (`emit`), template rendering, leased dispatch with retry/quarantine/pause |
-| `app/Pcns/Controller.php` | `/pcns/*`: context, socket-token, socket-authorize, inbox proxy (list/unread-count/read/read-all/resolve), rules CRUD + preview |
+| `app/Pcns/Access.php` | Active-user/permission checks (Spatie + `is_super_admin`/`is_admin` flags), sector scope (`user_manages_sectors`), record `canView`, recipient resolution, lookup data |
+| `app/Pcns/Outbox.php` | Local materialisation: `emit()` (must run inside the business transaction) writes one `pcns_events` row per rule match plus one `pcns_notifications` row per recipient (chunked 500), dedupe/cooldown/reminders/escalation, template rendering, best-effort `inbox.changed` signal after commit |
+| `app/Pcns/Realtime.php` | Optional Reverb channel: short-lived socket token (mint/verify), private-channel authorization, `inbox.changed` publish (2 s timeout, never throws) |
+| `app/Pcns/Controller.php` | `/pcns/*`: context, socket-token, socket-authorize, local inbox (list/unread-count/read/read-all/resolve), rules CRUD + preview |
 | `routes/pcns.php` | Mounted inside the `auth` (web session) group in `routes/web.php` under prefix `pcns` |
-| `routes/console.php` | `pcns:dispatch`, `pcns:reminders`, `pcns:scan`, `pcns:sync-registry`, `pcns:sync-catalog`, `pcns:bootstrap`, `pcns:demo-seed` + the four schedule entries |
-| `database/migrations/2026_12_21_120000_create_pcns_tables.php` | `pcns_*` tables (jsonb on PostgreSQL), the three Spatie permissions for both guards (no role grants), the two default rules (disabled, bn + en) |
+| `routes/console.php` | `pcns:reminders`, `pcns:scan`, `pcns:demo-seed` + the two schedule entries |
+| `database/migrations/2026_12_21_120000_create_pcns_tables.php` | `pcns_rules`, `pcns_rule_recipients`, `pcns_rule_messages`, `pcns_rule_audit`, `pcns_dedupe` (left untouched by the embedded migration), the three Spatie permissions for both guards (no role grants), the two default rules (disabled, bn + en) |
+| `database/migrations/2026_12_28_000001_create_pcns_embedded_tables.php` | `pcns_notifications` + `pcns_events` (jsonb on PostgreSQL, indexes for the inbox/read-state/pagination queries) |
 | `app/Livewire/Pcns/InboxPage.php` + `resources/views/livewire/pcns/inbox-page.blade.php` | `/notifications` |
 | `app/Livewire/Pcns/RulesPage.php` + `resources/views/livewire/pcns/rules-page.blade.php` | `/notifications/rules` (guarded by `notification.manage`) |
 | `app/Livewire/MachinesAttendance/AttendanceDeviceDetailPage.php` | `/machines-attendance/attendance-devices/{device}` — read-only deep-link target |
 | `app/Livewire/MachinesAttendance/EmployeeAttendanceDetailPage.php` | `/machines-attendance/employee-attendance/{employee}` — read-only deep-link target |
 | `resources/views/components/layout/pcns-bell.blade.php` + `resources/js/pcns.js` | Topbar bell (Alpine), included from `components/layout/topbar.blade.php` |
-| `tests/Feature/PcnsTest.php` | Outbox/dedupe/reminders, detectors, rules, retry signatures, inbox identity, sync, sandbox/disabled, Livewire pages, bell |
+| `tests/Feature/PcnsTest.php` | Emit/dedupe/reminders, detectors, inbox + isolation, resolve, rules, context/socket, Livewire pages, bell, demo seed |
 
 ## Environment
 
 ```dotenv
-PCNS_ENABLED=false                 # true to emit/dispatch and proxy the inbox live
-PCNS_SANDBOX=true                  # true writes outbox rows as status=sandbox and never calls the hub
-PCNS_APP_CODE=attendance_demo      # instance app code
+PCNS_ENABLED=false                 # true to emit and serve the inbox live
+PCNS_SANDBOX=true                  # true writes only a pcns_events row (status=sandbox)
+PCNS_APP_CODE=attendance_demo      # instance app code (prefixes event/route keys)
 PCNS_COMPANY_REF=1                 # the single company reference for this installation
-PCNS_URL=http://127.0.0.1:8014     # isolated attendance hub
-PCNS_KEY_ID=<uuid>
-PCNS_SECRET=<64 hex>
 PCNS_FRONTEND_ORIGIN=http://127.0.0.1:8111
-PCNS_REVERB_URL=                   # ws://127.0.0.1:8094 or wss://pcns-attendance-demo.ciphercall.dev
-PCNS_REVERB_KEY=                   # hub REVERB_APP_KEY (public)
-PCNS_ALLOW_HTTP=false              # true only for private network http URLs
+PCNS_REVERB_URL=                   # browser ws(s) URL, e.g. ws://127.0.0.1:8080; unset derives it from the request host
+PCNS_REVERB_INTERNAL_URL=http://127.0.0.1:8080   # server -> Reverb publish endpoint
+REVERB_APP_ID=                     # all three required to turn the realtime socket on
+REVERB_APP_KEY=
+REVERB_APP_SECRET=
+REVERB_HOST=
+REVERB_PORT=443
+REVERB_SCHEME=https
+REVERB_SERVER_HOST=0.0.0.0
+REVERB_SERVER_PORT=8080
 PCNS_OFFLINE_GRACE_MINUTES=15      # device-offline grace window
 PCNS_ABSENT_CUTOFF=18:00           # absent sweep runs only after this local time
 PCNS_ABSENT_SKIP_WEEKEND=true      # skip Fri/Sat (the app's weekend definition)
 ```
+
+Realtime is opt-in: the socket (and `context.socket`) is enabled only when
+`PCNS_ENABLED=true` **and** `REVERB_APP_ID`, `REVERB_APP_KEY` and `REVERB_APP_SECRET` are all set.
+Otherwise the bell and inbox poll `/pcns/inbox`.
 
 Frontend build flag: `VITE_PCNS_ENABLED` is optional. Unset means "follow `PCNS_ENABLED`";
 `false` forces the static **Demo** list with no inbox calls; `true` forces live mode.
@@ -64,6 +76,16 @@ Frontend build flag: `VITE_PCNS_ENABLED` is optional. Unset means "follow `PCNS_
 Both events are **detector-driven**: nothing in the app emitted a notification before, so `pcns:scan`
 walks the two real data sources instead of hooking a write path. Both are registered with
 `record_type` `device` / `employee`, `schema_version` 1 and `mandatory = false`.
+
+### What a rule match writes
+
+- one `pcns_events` row: `event_key`, `schema_version`, `record_type`, `record_id`, `company_ref`,
+  `actor_ref` (the authenticated user when there is one), `recipient_count`, `status`
+  (`delivered`, or `sandbox` when `PCNS_SANDBOX=true` — no inbox rows in that case), `occurred_at`.
+- unless sandboxed, one `pcns_notifications` row per resolved recipient (`user_id`, `event_key`,
+  `schema_version`, `record_type`, `record_id`, `company_ref`, `title` / `body` as JSON maps of every
+  rule locale, `priority`, `mandatory`, `actor_ref`, `read_at = null`), inserted in chunks of 500.
+- after commit, when Reverb is enabled, one best-effort `inbox.changed` signal per recipient.
 
 ### Dedupe windows
 
@@ -125,20 +147,21 @@ normal ACL behaviour.
 ## Endpoints
 
 All under the `auth` (web session) group, prefix `/pcns`, JSON responses (errors render JSON because
-`pcns/*` is in `shouldRenderJsonWhen`). POST/PATCH are CSRF protected — the browser sends
-`X-CSRF-TOKEN` and `Accept: application/json`.
+`pcns/*` is in `shouldRenderJsonWhen`). The session is the identity — no token identifies the user,
+and every inbox query is scoped to `user_id = auth()->id()` and the caller's company refs.
+POST/PATCH are CSRF protected — the browser sends `X-CSRF-TOKEN` and `Accept: application/json`.
 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/pcns/context` | enabled, sandbox, app, companies, manage, socket, event metadata |
-| GET | `/pcns/socket-token` | short-lived socket token + Reverb url/key/channel |
-| POST | `/pcns/socket-authorize` | private channel authorization |
-| GET | `/pcns/inbox` | inbox list (limit/priority/unread/cursor) |
-| GET | `/pcns/inbox/unread-count` | unread total |
-| PATCH | `/pcns/inbox/{id}/read` | mark one read |
-| POST | `/pcns/inbox/read-all` | mark all read |
-| GET | `/pcns/inbox/resolve` | record check + hub path resolution → `{path}` |
-| GET | `/pcns/rules` | rules, roles/users/sectors, audit, outbox counts, paused, event metadata |
+| GET | `/pcns/socket-token` | socket credentials when Reverb is configured (`socket:false`, `token/url/key: null` otherwise) |
+| POST | `/pcns/socket-authorize` | private channel authorization (`{auth: "{key}:{hmac}"}`), 403 without Reverb or a valid user token |
+| GET | `/pcns/inbox` | inbox list from `pcns_notifications` (`limit`, `priority`, `unread`, `company`, `after_id`, `cursor`) |
+| GET | `/pcns/inbox/unread-count` | unread total for the caller |
+| PATCH | `/pcns/inbox/{id}/read` | mark one notification read (idempotent; 404 when the row is not the caller's) |
+| POST | `/pcns/inbox/read-all` | mark every unread row of the caller read → `{data: {updated, through_id}}` |
+| GET | `/pcns/inbox/resolve` | re-check the record (`Events::routeRecord` + `Access::canView`) → `{path}` from `Events::routes()` |
+| GET | `/pcns/rules` | rules, roles/users/sectors, audit, `outbox: []`, `paused: false`, event metadata |
 | POST | `/pcns/rules` | create a rule |
 | PATCH | `/pcns/rules/{id}` | update a rule (optimistic `version`, 409 on conflict) |
 | POST | `/pcns/rules/{id}/preview` | render message + recipients + condition match for a record |
@@ -146,25 +169,46 @@ All under the `auth` (web session) group, prefix `/pcns`, JSON responses (errors
 Pages: `/notifications` (`pcns.notifications`, every authenticated user) and `/notifications/rules`
 (`pcns.notifications.rules`, guarded inside the component by `notification.manage`).
 
+## Realtime (optional same-origin Reverb)
+
+The browser never talks to a second service. When Reverb is configured:
+
+1. `GET /pcns/context` reports `socket: true`.
+2. `GET /pcns/socket-token` returns `{user_id, token, channel: "private-user.{id}", url, key,
+   socket: true}` with `Cache-Control: no-store`. `url` is `PCNS_REVERB_URL` when set, otherwise
+   `ws(s)://<current request host>`; `token` is a 300 s HMAC token bound to the user id.
+3. The browser opens `ws(s)://…/app/{key}?protocol=7&client=pcns`. The `/app/` path is the **same
+   origin** — the web server proxies it to this project's own Reverb process (`php artisan
+   reverb:start`).
+4. On `pusher:connection_established` the frontend posts `{socket_id, token}` to
+   `/pcns/socket-authorize`; the server verifies the token (`Realtime::verifyToken`) and answers
+   `{auth: "{key}:{hmac_sha256(socket_id:channel)}"}` for `private-user.{id}`.
+5. After a committing `emit()`, `Realtime::notify()` POSTs `inbox.changed` to
+   `{PCNS_REVERB_INTERNAL_URL}/apps/{app_id}/events` for each recipient channel. It has a 2 s timeout
+   and swallows every failure (logged as `PCNS realtime signal failed`) — a dead Reverb never breaks a
+   business write.
+
+Without `REVERB_APP_ID`/`KEY`/`SECRET` nothing above runs: `socket` is `false`, the token endpoint
+returns nulls and `authorizeSocket` answers 403. The bell then polls `/pcns/inbox` every 30 s
+(exponential backoff on failures, paused while the tab is hidden) and refreshes on
+`visibilitychange`/`online` — the WebSocket, when present, is only a "refresh now" hint.
+
 ## Commands and schedule
 
 | Command | Purpose |
 |---|---|
-| `pcns:dispatch {--limit=100} {--resume} {--force}` | send queued outbox rows; `--resume` clears the pause flag |
 | `pcns:reminders` | re-notify still-open device/absent conditions per each rule's `reminder_minutes` |
 | `pcns:scan` | run both detectors |
-| `pcns:sync-registry` | register routes + event types (`PUT /applications/{app}/schema`) |
-| `pcns:sync-catalog` | upsert users + the single company (`PUT /applications/{app}/catalog`) |
-| `pcns:bootstrap {--demo}` | registry + catalog sync (deploy-time) |
-| `pcns:demo-seed` | enable the device rule and queue one sample device-offline event |
+| `pcns:demo-seed` | enable the device rule and emit one sample device-offline notification into the local inbox |
+
+There is no dispatcher, registry or catalog sync, and no deploy-time bootstrap: notifications never
+leave the database, so nothing has to be registered elsewhere.
 
 Schedule (in `routes/console.php`, registered only while `PCNS_ENABLED=true`; the existing ~14
 schedules are untouched):
 
-- `pcns:dispatch` — every 5 seconds
 - `pcns:reminders` — every minute
 - `pcns:scan` — every 5 minutes (device presence each run, the absent sweep only after the cutoff)
-- `pcns:sync-catalog` — hourly
 
 ## UI
 
@@ -178,44 +222,44 @@ schedules are untouched):
   is made.
 - **Inbox** (`/notifications`): All/Unread tabs, priority select, refresh, mark-all-read, per-row
   mark-read, cursor pagination (Previous/Next), deep-link click. Uses `App\Pcns\Controller`
-  in-process (same validation/identity as the JSON endpoints).
+  in-process (same validation/identity/rows as the JSON endpoints).
 - **Rules** (`/notifications/rules`, `notification.manage`): event selector, priority, company
   (locked), sector, condition fields, recipients (role/user/approver) with role & user pickers,
   cooldown/reminder/escalate, bn + en title/body with the allowlisted placeholders, preview by
-  record id, outbox counts, audit trail, paused indicator.
+  record id, audit trail. The outbox card stays empty and the paused badge never shows (nothing is
+  queued or dispatched anymore).
 - **Deep-link pages**: read-only device page (`/machines-attendance/attendance-devices/{id}`) and
-  employee attendance page (`/machines-attendance/employee-attendance/{id}`). The hub's route registry
-  requires `{id}` in `url_pattern` and none of the existing pages had one, so these two minimal
-  pages were added rather than linking to a list page that cannot carry an id.
+  employee attendance page (`/machines-attendance/employee-attendance/{id}`). The PCNS route registry
+  (`Events::routes()`) requires `{id}` in `url_pattern` and none of the existing pages had one, so
+  these two minimal pages were added rather than linking to a list page that cannot carry an id.
 - Navigation: a `Notifications → Inbox` entry in `config/navigation.php`, visible to every
-  authenticated user through the new `auth_only` flag in `NavigationService::isVisible()`
+  authenticated user through the `auth_only` flag in `NavigationService::isVisible()`
   (permission-gated entries are unchanged). The rules link sits inside the inbox header for users
   who have `notification.manage`.
 
 ## Verification
 
 ```bash
-# 1. Start the isolated attendance hub (pcns repo) on port 8014, database pcns_attendance_demo,
-#    PCNS_APP_CODE=attendance_demo, matching PCNS_KEY_ID / PCNS_SECRET, Reverb on 8094.
-# 2. In this app: PCNS_ENABLED=true, PCNS_SANDBOX=false, PCNS_URL=http://127.0.0.1:8014,
-#    PCNS_REVERB_URL=ws://127.0.0.1:8094, PCNS_REVERB_KEY=<hub REVERB_APP_KEY>.
-php artisan migrate
-php artisan pcns:bootstrap          # registry + catalog
-php artisan pcns:demo-seed          # optional sample notification
-php artisan schedule:work
-npx vite build                      # frontend assets
-php artisan test --filter=PcnsTest  # SQLite in-memory, HTTP faked
+php artisan migrate                  # applies 2026_12_21 (rules/permissions) and 2026_12_28 (embedded tables)
+php artisan pcns:demo-seed           # optional: one sample device-offline notification in the local inbox
+php artisan reverb:start             # optional realtime: REVERB_APP_ID/KEY/SECRET set, PCNS_REVERB_URL=ws://127.0.0.1:8080
+php artisan schedule:work            # pcns:reminders every minute, pcns:scan every 5 minutes
+php artisan test --filter=PcnsTest   # SQLite in-memory; no HTTP is sent
 ```
 
 Test coverage (`tests/Feature/PcnsTest.php`): prefixed catalog + disabled default rules + un-granted
-permissions; device-offline episode dedupe + reminder window + reappearance; Hikvision presence and
-the absent sweep (incl. the "feed down" stand-down); transaction rollback, dedupe, sandbox and
-disabled modes; retry byte-identical payload + HMAC signature + idempotency key; inbox proxy
-identity/company isolation/404 passthrough; rule preview, optimistic version 409, `notification.manage`
-vs `is_admin`, audit row; deep-link resolve sector checks and route-key validation; registry/catalog
-sync payloads and sandbox skip; Livewire inbox + rules pages (data, permission guard, save with
-version, placeholder rejection); demo bell markup; read-only deep-link pages; command registration.
+permissions; emit requires a business transaction, rollback removes rows, one `pcns_notifications`
+row per resolved recipient plus one `pcns_events` row, duplicate dedupe; sandbox (`status=sandbox`,
+no inbox rows) and disabled modes; device-offline episode dedupe + reminder window + reappearance;
+Hikvision presence and the absent sweep (incl. the "feed down" stand-down); inbox list shape,
+priority/unread/company filters, `user_id` rejection, unread count, idempotent read, read-all
+`through_id`, 404 on unknown id, cursor pagination and per-user isolation; deep-link resolve
+(route registry path, 422 on bad route/non-numeric id, 403 outside the sector); rule preview,
+optimistic version 409, `notification.manage` vs `is_admin`, critical-rule super-admin guard, audit
+row; context/socket-token/socket-authorize without Reverb (socket off) and with Reverb configured
+(token, url/key/channel, HMAC auth, tampered/other-user token 403); Livewire inbox + rules pages
+against local rows; demo bell markup; read-only deep-link pages; demo seed and command registration.
 
-Manual smoke test: enable a rule, break a terminal's `/iclock` contact (or insert an employee without
-an attendance day after the cutoff), run `php artisan pcns:scan` then `php artisan pcns:dispatch`,
-and confirm the bell badge, the inbox page, mark-read, and the deep link to the device/employee page.
+Manual smoke test: enable the device rule, break a terminal's `/iclock` contact (or insert an
+employee without an attendance day after the cutoff), run `php artisan pcns:scan`, then confirm the
+bell badge, the inbox page, mark-read, and the deep link to the device/employee page.
