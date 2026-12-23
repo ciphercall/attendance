@@ -326,9 +326,10 @@ Disabled by default:
 
 ## PCNS notifications (fleet)
 
-This app runs against its own isolated PCNS hub, fleet entry `pcns-attendance` (`https://pcns-attendance.ciphercall.dev`, upstream 8117/8118-style port range 8115-8118). The app's fleet entry sets `PCNS_ENABLED=true`, `PCNS_SANDBOX=false`, `PCNS_APP_CODE=attendance_demo`, `PCNS_URL`, `PCNS_KEY_ID`, `PCNS_REVERB_URL`, `PCNS_REVERB_KEY`, `PCNS_FRONTEND_ORIGIN` and shares `PCNS_SECRET` with the hub entry via the gatekeeper `env.secretRefs` mechanism (`/opt/fleet/secrets/pcns_attendance_secret`).
+PCNS runs **embedded** in this app: notifications are written to `pcns_notifications` / `pcns_events` in the app's own PostgreSQL database (migration `2026_12_28_000001_create_pcns_embedded_tables`). There is no separate hub service or subdomain. The fleet entry `attendance` sets `PCNS_ENABLED=true`, `PCNS_SANDBOX=false`, `PCNS_APP_CODE=attendance_demo`, `PCNS_FRONTEND_ORIGIN=https://attendance.ciphercall.dev` and the `REVERB_*` credentials for the embedded realtime service.
 
 - Blade/Livewire pages read `config('pcns.enabled')` on the server, so no Vite flag is needed; the fleet env override enables the live inbox and demo CRUD fallback when disabled.
-- After the first deploy/warm, run the one-off bootstrap inside the api container: `php artisan pcns:bootstrap` (syncs routes/event-types + user/company catalog). Add `--demo` on the demo to enable demo rules and seed a sample notification.
-- The scheduler container runs `pcns:dispatch`, `pcns:reminders`, `pcns:scan` and `pcns:sync-catalog`.
-- Hub contract and operations: https://github.com/ciphercall/pcns (`docs/INTEGRATION_GUIDE.md`, `docs/OPERATIONS.md`). Project runbook lives in the office repo's `docs/PCNS_*.md`.
+- Realtime: the `reverb` service (same `attendance/app` image, `php artisan reverb:start --host=0.0.0.0 --port=8080`, network alias `attendance-reverb` on `fleet-net`) is proxied through nginx `location /app/` on the same origin. The api container publishes `inbox.changed` to `PCNS_REVERB_INTERNAL_URL=http://attendance-reverb:8080`. Leave `REVERB_APP_ID`/`REVERB_APP_KEY`/`REVERB_APP_SECRET` empty to disable realtime — `/pcns/context` then reports `socket=false` and `resources/js/pcns.js` polls every 15 s.
+- After the first deploy/warm, run `php artisan migrate --force` (adds the embedded tables) and optionally `php artisan pcns:demo-seed` inside the api container (`pcns:bootstrap`/`pcns:sync-registry`/`pcns:sync-catalog` are gone).
+- The scheduler container runs `pcns:reminders` (every minute) and `pcns:scan` (every five minutes); there is no `pcns:dispatch`.
+- Project runbook lives in the backend repo's `docs/PCNS_NOTIFICATION.md`.
