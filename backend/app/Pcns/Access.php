@@ -244,24 +244,4 @@ final class Access
 
         return ['roles' => $roles, 'users' => $users, 'sectors' => $sectors];
     }
-
-    public static function catalogUsers(): array
-    {
-        return DB::table('users')
-            ->get(['id', 'name', 'status'])
-            ->map(static fn ($u) => [
-                'id' => (int) $u->id,
-                'name' => mb_substr((string) ($u->name ?? ('User '.$u->id)), 0, 150),
-                'active' => self::active($u),
-            ])
-            ->all();
-    }
-
-    public static function catalogCompanies(): array
-    {
-        return [[
-            'local_company_id' => (string) config('pcns.company_ref', '1'),
-            'name' => mb_substr((string) config('app.name'), 0, 150),
-        ]];
-    }
 }

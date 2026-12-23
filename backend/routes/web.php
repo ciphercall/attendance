@@ -131,8 +131,9 @@ Route::get('/storage/marketing/{path}', function (string $path) {
 Route::middleware('auth')->group(function () {
     Route::redirect('/dashboard', '/zkteco/dashboard')->name('dashboard');
 
-    // PCNS (own per-instance notification hub). The browser talks to these
-    // session-authenticated JSON endpoints; POST/PATCH are CSRF protected.
+    // PCNS (notifications stored in this app's own pcns_notifications /
+    // pcns_events tables). The browser talks to these session-authenticated
+    // JSON endpoints; POST/PATCH are CSRF protected.
     require __DIR__.'/pcns.php';
 
     // Personal notification inbox, open to every authenticated user. `/notifications/rules`
@@ -152,10 +153,10 @@ Route::middleware('auth')->group(function () {
         Route::get('/single-employee-attendance-details', SingleEmployeeAttendanceDetailsPage::class)
             ->middleware('permission:attendance.employee_details.view')
             ->name('machines.single-employee-attendance-details');
-        // Read-only deep-link targets for PCNS notifications. The hub's route
-        // registry requires `{id}` in the path, and neither the device list nor
-        // the team-attendance page has one, so the notification links land on
-        // these minimal read-only pages instead.
+        // Read-only deep-link targets for PCNS notifications. The PCNS route
+        // registry (Events::routes()) requires `{id}` in the path, and neither
+        // the device list nor the team-attendance page has one, so the
+        // notification links land on these minimal read-only pages instead.
         Route::get('/attendance-devices/{device}', AttendanceDeviceDetailPage::class)
             ->whereNumber('device')
             ->middleware('permission:attendance.devices.view')
